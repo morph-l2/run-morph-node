@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Morph Snapshots</title>
+<style>
+/* Layout: one narrow column; a control bar, then a scrollable table whose rows carry the three
+   heights an operator copies into .env. No external requests, so a strict CSP can be applied. */
+:root {
+  --bg: #f4f6f7;
+  --surface: #ffffff;
+  --fg: #14202a;
+  --muted: #5a6a76;
+  --line: #dbe2e7;
+  --accent: #0b7a75;
+  --accent-fg: #ffffff;
+  --accent-soft: #dff1ef;
+  --geth: #e8edf2;
+  --geth-fg: #34475a;
+  --reth: #fdebd9;
+  --reth-fg: #8a4a0f;
+  --notice-bg: #fff4d6;
+  --notice-fg: #6b4e00;
+  --danger: #b3261e;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1418; --surface: #141d23; --fg: #e5edf1; --muted: #8fa1ad; --line: #26333c;
+    --accent: #4fd1c5; --accent-fg: #06201e; --accent-soft: #12302e;
+    --geth: #20303c; --geth-fg: #b6c8d6; --reth: #3a2814; --reth-fg: #f0bd86;
+    --notice-bg: #3a3014; --notice-fg: #f1d98a; --danger: #ff8a80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1418; --surface: #141d23; --fg: #e5edf1; --muted: #8fa1ad; --line: #26333c;
+  --accent: #4fd1c5; --accent-fg: #06201e; --accent-soft: #12302e;
+  --geth: #20303c; --geth-fg: #b6c8d6; --reth: #3a2814; --reth-fg: #f0bd86;
+  --notice-bg: #3a3014; --notice-fg: #f1d98a; --danger: #ff8a80;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 var(--font);
+  padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+[hidden] { display: none !important; }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 62ch; }
+.notice { background: var(--notice-bg); color: var(--notice-fg); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
+
+.bar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+.group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.group > span { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button {
+  font: inherit; font-size: 14px; color: var(--muted); background: transparent; border: 0;
+  padding: 6px 12px; cursor: pointer; border-right: 1px solid var(--line);
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { width: 100%; min-width: 880px; border-collapse: collapse; }
+th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+th { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; white-space: nowrap; }
+td.num, th.num { text-align: right; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.name a { font-family: var(--mono); font-size: 13px; color: var(--fg); text-decoration: none; border-bottom: 1px solid var(--line); word-break: break-all; }
+td.name a:hover { border-bottom-color: var(--accent); color: var(--accent); }
+td.name .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.badge.geth { background: var(--geth); color: var(--geth-fg); }
+.badge.reth { background: var(--reth); color: var(--reth-fg); }
+.badge.archive { background: var(--accent-soft); color: var(--accent); }
+.badge.full { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+td.act { white-space: nowrap; text-align: right; }
+.btn {
+  font: inherit; font-size: 13px; color: var(--accent); background: transparent;
+  border: 1px solid var(--accent); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+.btn + .btn { margin-left: 6px; }
+.btn:hover:not(:disabled) { background: var(--accent-soft); }
+.btn:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+.empty, .error { padding: 28px 16px; text-align: center; color: var(--muted); }
+.error { color: var(--danger); }
+.error .btn { margin-top: 10px; }
+
+.fallback { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.fallback textarea { width: 100%; min-height: 96px; font-family: var(--mono); font-size: 13px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
+.foot { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 10px; }
+.foot code, .verify code { font-family: var(--mono); font-size: 12.5px; background: var(--geth); color: var(--geth-fg); padding: 1px 6px; border-radius: 4px; }
+details.verify summary { cursor: pointer; color: var(--fg); }
+details.verify p { margin: 8px 0 0; max-width: 70ch; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 14px; }
+</style>
+
+<body>
+<div class="wrap">
+  <header>
+    <h1>Morph Snapshots</h1>
+    <p class="lede">Download a chain-data snapshot to skip a full sync. Pick the one that matches your execution client, then copy its heights into your <code>.env</code>.</p>
+  </header>
+
+  <div class="notice" id="demo-notice" hidden>Demo data. These are made-up values for previewing the page, not real snapshots.</div>
+
+  <div class="bar" role="group" aria-label="Filters">
+    <div class="group"><span>Network</span>
+      <div class="seg" id="seg-env"></div></div>
+    <div class="group"><span>Client</span>
+      <div class="seg" id="seg-client"></div></div>
+    <div class="group"><span>Type</span>
+      <div class="seg" id="seg-type"></div></div>
+  </div>
+
+  <div id="fallback" class="fallback" hidden>
+    <div>Copying was blocked by the browser. The text is selected below; press Ctrl+C (or Cmd+C).</div>
+    <textarea id="fallback-text" readonly></textarea>
+    <div><button class="btn" id="fallback-close" type="button">Close</button></div>
+  </div>
+
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Snapshot</th><th>Client</th><th>Type</th>
+          <th class="num">Derivation start</th><th class="num">L1 msg start</th><th class="num">L2 base</th>
+          <th class="num">Size</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="state" class="empty">Loading snapshots…</div>
+  </div>
+
+  <div class="foot">
+    <div id="updated"></div>
+    <details class="verify">
+      <summary>Verify a download</summary>
+      <p>Each snapshot has a SHA-256 checksum. Compute it on the downloaded file and compare it with the value from the
+        <em>SHA-256</em> button: <code>shasum -a 256 snapshot.tar.gz</code> or <code>openssl dgst -sha256 snapshot.tar.gz</code>.</p>
+    </details>
+    <div><em>geth</em> and <em>reth</em> snapshots are not interchangeable.</div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<!--DEMO-DATA-->
+<script>
+(function () {
+  "use strict";
+  var CDN = "https://snapshot.morph.network";
+  var ENVS = { mainnet: "Mainnet", hoodi: "Hoodi testnet" };
+  var NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*-(\d{8})-\d+$/;
+  var DIGITS = /^\d{1,20}$/;
+  var SHA_RE = /^[0-9a-f]{64}$/;
+  var state = { env: "mainnet", client: "all", type: "all", data: null };
+  var cache = {};
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  // Never trust the JSON: accept only values of the expected shape, rebuild the URL ourselves.
+  function clean(env, s) {
+    if (!s || typeof s.name !== "string") return null;
+    var m = NAME_RE.exec(s.name);
+    if (!m) return null;
+    var h = [s.derivation_start_height, s.l1_msg_start_height, s.l2_base_height].map(String);
+    if (!h.every(function (v) { return DIGITS.test(v); })) return null;
+    var d = m[1];
+    return {
+      name: s.name,
+      date: d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6),
+      client: s.client === "reth" ? "reth" : "geth",
+      archive: s.archive === true,
+      deriv: h[0], l1: h[1], base: h[2],
+      size: typeof s.size === "number" && s.size >= 0 ? s.size : null,
+      sha: typeof s.sha256 === "string" && SHA_RE.test(s.sha256) ? s.sha256 : null,
+      url: CDN + "/" + env + "/" + s.name + ".tar.gz"
+    };
+  }
+
+  function humanSize(b) {
+    if (b == null) return "—";
+    var u = ["B", "KB", "MB", "GB", "TB"], i = 0;
+    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return b.toFixed(i ? 1 : 0) + " " + u[i];
+  }
+
+  function envLines(env, s) {
+    var reth = s.client === "reth", p = reth ? "RETH_" : "";
+    return [
+      env.toUpperCase() + "_" + (reth ? "RETH_" : "") + "SNAPSHOT_NAME=" + s.name,
+      p + "DERIVATION_START_HEIGHT=" + s.deriv,
+      p + "L1_MSG_START_HEIGHT=" + s.l1,
+      p + "L2_BASE_HEIGHT=" + s.base
+    ].join("\n");
+  }
+
+  var toastTimer;
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 1800);
+  }
+
+  function copy(text, label) {
+    function fallback() {
+      var box = $("fallback"), ta = $("fallback-text");
+      ta.value = text; box.hidden = false; ta.focus(); ta.select();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(label + " copied"); }, fallback);
+    } else { fallback(); }
+  }
+
+  function segment(container, options, key) {
+    container.textContent = "";
+    options.forEach(function (o) {
+      var b = el("button", "", o[1]);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(state[key] === o[0]));
+      b.addEventListener("click", function () {
+        if (key === "env") { location.hash = o[0]; return; }
+        state[key] = o[0]; render();
+      });
+      container.appendChild(b);
+    });
+  }
+
+  function render() {
+    segment($("seg-env"), Object.keys(ENVS).map(function (k) { return [k, ENVS[k]]; }), "env");
+    segment($("seg-client"), [["all", "All"], ["geth", "geth"], ["reth", "reth"]], "client");
+    segment($("seg-type"), [["all", "All"], ["full", "Full"], ["archive", "Archive"]], "type");
+
+    var rows = $("rows"), st = $("state");
+    rows.textContent = "";
+    if (state.data === "error") {
+      st.hidden = false; st.className = "error"; st.textContent = "";
+      st.appendChild(el("div", "", "Could not load the snapshot list."));
+      var r = el("button", "btn", "Try again"); r.type = "button";
+      r.addEventListener("click", function () { load(state.env); });
+      st.appendChild(r);
+      $("updated").textContent = "";
+      return;
+    }
+    if (!state.data) { st.hidden = false; st.className = "empty"; st.textContent = "Loading snapshots…"; return; }
+
+    var list = state.data.items.filter(function (s) {
+      return (state.client === "all" || s.client === state.client) &&
+             (state.type === "all" || (state.type === "archive") === s.archive);
+    });
+    st.hidden = list.length > 0;
+    if (!list.length) { st.className = "empty"; st.textContent = "No snapshots match these filters."; }
+
+    list.forEach(function (s) {
+      var tr = el("tr");
+      var tdName = el("td", "name");
+      var a = el("a", "", s.name); a.href = s.url; a.rel = "noopener";
+      tdName.appendChild(a); tdName.appendChild(el("div", "sub", s.date));
+      tr.appendChild(tdName);
+      var c = el("td"); c.appendChild(el("span", "badge " + s.client, s.client)); tr.appendChild(c);
+      var t = el("td"); t.appendChild(el("span", "badge " + (s.archive ? "archive" : "full"), s.archive ? "Archive" : "Full")); tr.appendChild(t);
+      tr.appendChild(el("td", "num", s.deriv));
+      tr.appendChild(el("td", "num", s.l1));
+      tr.appendChild(el("td", "num", s.base));
+      tr.appendChild(el("td", "num", humanSize(s.size)));
+      var act = el("td", "act");
+      var b1 = el("button", "btn", "Copy .env"); b1.type = "button";
+      b1.addEventListener("click", function () { copy(envLines(state.env, s), ".env values"); });
+      var b2 = el("button", "btn", "SHA-256"); b2.type = "button";
+      if (s.sha) b2.addEventListener("click", function () { copy(s.sha, "SHA-256"); });
+      else { b2.disabled = true; b2.title = "No checksum published"; }
+      act.appendChild(b1); act.appendChild(b2); tr.appendChild(act);
+      rows.appendChild(tr);
+    });
+    $("updated").textContent = state.data.updated ? "List updated " + state.data.updated + " (UTC)." : "";
+  }
+
+  function fetchIndex(env) {
+    if (window.__DEMO_DATA__) return Promise.resolve(window.__DEMO_DATA__[env]);
+    return fetch("/" + env + "/index.json", { cache: "no-cache" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function load(env) {
+    state.data = cache[env] || null;
+    render();
+    if (cache[env]) return;
+    fetchIndex(env).then(function (j) {
+      var items = (Array.isArray(j && j.snapshots) ? j.snapshots : []).map(function (s) { return clean(env, s); }).filter(Boolean);
+      cache[env] = { items: items, updated: typeof j.updated_at === "string" ? j.updated_at.replace("T", " ").replace("Z", "") : "" };
+      if (state.env === env) { state.data = cache[env]; render(); }
+    }).catch(function () {
+      if (state.env === env) { state.data = "error"; render(); }
+    });
+  }
+
+  // The same file is served from /mainnet/index.html and /hoodi/index.html. Data is always read from
+  // absolute paths, so either copy shows both networks; the URL path only picks the default network.
+  function route() {
+    var h = location.hash.slice(1);
+    var seg = location.pathname.split("/")[1];
+    var fromPath = Object.prototype.hasOwnProperty.call(ENVS, seg) ? seg : "mainnet";
+    state.env = Object.prototype.hasOwnProperty.call(ENVS, h) ? h : fromPath;
+    load(state.env);
+  }
+
+  $("fallback-close").addEventListener("click", function () { $("fallback").hidden = true; });
+  if (window.__DEMO_DATA__) $("demo-notice").hidden = false;
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>
+</body>
+</html>

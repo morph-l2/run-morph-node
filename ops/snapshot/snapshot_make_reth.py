@@ -11,7 +11,8 @@ Responsibilities:
   3. Upload the snapshot to S3
   4. Restart morph-reth, wait for RPC, collect base_height
   5. Restart morph-node
-  6. Call update_metadata.py to open a PR updating the README snapshot table
+  6. Call publish_metadata.py to write {env}/{name}.json and rebuild {env}/index.json in S3
+     (the old README/.env PR flow, update_metadata.py, only runs with ENABLE_PR=1)
 
 Setup:
   1. Clone the repo to /data/run-morph-node on the node server
@@ -161,14 +162,20 @@ def main() -> None:
     print(f"=== Morph Snapshot: {snapshot_name} ({environment}) ===")
     print(f"Started at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}")
 
-    gh_token = os.environ.get("GH_TOKEN", "")
-    gh_repo  = os.environ.get("GITHUB_REPOSITORY", "")
+    # Legacy flow: open a README/.env PR through the GitHub API. Off by default;
+    # metadata is published to S3 instead (see publish_metadata.py).
+    enable_pr = os.environ.get("ENABLE_PR", "0") == "1"
+    gh_token  = os.environ.get("GH_TOKEN", "")
+    gh_repo   = os.environ.get("GITHUB_REPOSITORY", "")
 
     services_stopped = False
     try:
-        # ── Step 0: Resolve snapshot_name before any destructive operation ────
-        # Check GitHub now so that snapshot_name, S3 key, and branch all match.
-        if gh_token and gh_repo:
+        # ── Step 0: Refuse a duplicate before any destructive operation ───────
+        # One snapshot per date: stop now if its metadata is already in S3.
+        from publish_metadata import ensure_not_published
+        ensure_not_published(s3_bucket, environment, snapshot_name)
+        # Legacy PR flow (ENABLE_PR=1) also needs its GitHub branch name to be free.
+        if enable_pr and gh_token and gh_repo:
             from update_metadata import resolve_snapshot_name
             snapshot_name = resolve_snapshot_name(gh_repo, environment, snapshot_name, gh_token)
             os.environ["SNAPSHOT_NAME"] = snapshot_name
@@ -271,19 +278,20 @@ def main() -> None:
         run(["pm2", "start", "morph-node"])
         print("✅ morph-node started")
 
-        # ── Step 6: Update README via GitHub API ──────────────────────────────
-        print("\n[6/6] Updating README snapshot table...")
+        # ── Step 6: Publish metadata to S3 ────────────────────────────────────
+        print("\n[6/6] Publishing snapshot metadata to S3...")
         print("\n" + "─" * 60)
-        print("  Snapshot summary (use this to create PR manually if step 6 fails):")
+        print("  Snapshot summary (re-run only this step with publish_metadata.py if it fails):")
         print(f"  ENVIRONMENT     = {environment}")
         print(f"  SNAPSHOT_NAME   = {snapshot_name}")
         print(f"  BASE_HEIGHT     = {base_height}")
         print(f"  S3_KEY          = s3://{s3_bucket}/{s3_key}")
         print(f"  SHA256          = {sha256_hex}")
-        print("  l1_msg_start_height and derivation_start_height will be")
-        print("  printed by update_metadata.py — check log if PR creation fails.")
         print("─" * 60 + "\n")
-        run([sys.executable, str(SCRIPT_DIR / "update_metadata.py")])
+        run([sys.executable, str(SCRIPT_DIR / "publish_metadata.py")])
+        if enable_pr:
+            print("\nENABLE_PR=1: also opening the README/.env PR...")
+            run([sys.executable, str(SCRIPT_DIR / "update_metadata.py")])
 
         if os.path.exists(work_base):
             shutil.rmtree(work_base)
