@@ -1,20 +1,24 @@
 # run-morph-node
 
-`run-morph-node` is a repository designed to facilitate the deployment and management of Morph nodes using Docker. Morph is an innovative platform that enhances Ethereum Layer 2 scalability by combining optimistic rollups and zk technology, aiming to revolutionize consumer blockchain applications.
+`run-morph-node` is a repository designed to facilitate the deployment and management of Morph nodes using Docker or standalone binaries. Morph is an innovative platform that enhances Ethereum Layer 2 scalability by combining optimistic rollups and zk technology, aiming to revolutionize consumer blockchain applications.
 
 ## Features
 
-- **Dockerized Deployment**: Simplifies the process of setting up Morph nodes using Docker containers.
+- **Dockerized & Binary Deployment**: Run Morph nodes via Docker Compose or standalone host binaries.
 - **Network Support**: Provides configurations for both Mainnet and Hoodi testnet environments.
-- **Execution Client Choice**: Run the node with either **geth** (`go-ethereum`) or **reth** (`morph-reth`) as the execution client.
-- **Snapshot Synchronization**: Supports synchronizing node data from snapshots to expedite the setup process.
+- **Execution Client Choice**: Run the execution layer with **reth** (`morph-reth`, progressively replacing `go-ethereum`) or **geth** (`go-ethereum`).
+- **Snapshot Synchronization**: Supports resumable snapshot downloads with automatic SHA-256 verification.
 
 ## Prerequisites
 
-Before setting up a Morph node, ensure you have the following installed:
-
-- **Docker**: Containerization platform to run the node.
-- **Docker Compose**: Tool for defining and running multi-container Docker applications.
+- **Docker mode**:
+  - **Docker** and **Docker Compose v2** (`docker compose`; legacy `docker-compose` is used as a fallback).
+  - `wget`, `tar`, `openssl` (and optionally `pigz` for faster multi-core snapshot extraction).
+- **Binary mode**:
+  - **morph-reth**: either download a pre-built Linux (`x86_64` / `aarch64`) binary with `make download-reth-binary`, or build from source with **Rust >= 1.95**, **Cargo**, `libclang-dev`, and `pkg-config`.
+  - **morphnode / geth**: **Go >= 1.24** to build from the pinned git submodules.
+- **CPU baseline for pre-built `morph-reth` artifacts**:
+  - Published `ghcr.io/morph-l2/morph-reth` Docker images and Linux `x86_64` GitHub Release binaries are compiled with `x86-64-v3 + pclmulqdq` (Intel Haswell+ / AMD Excavator+). Older x86_64 CPUs (or VMs exposing `qemu64` / `x86-64-v1`) will crash with `SIGILL` and should build from source with `make build-reth`.
 
 ## Quick Start
 
@@ -24,201 +28,283 @@ Before setting up a Morph node, ensure you have the following installed:
    git clone https://github.com/morph-l2/run-morph-node.git
    ```
 
-2. **Navigate to the Project Directory**:
+2. **Navigate to the Node Directory**:
 
    ```bash
-   cd run-morph-node
+   cd run-morph-node/morph-node
    ```
 
 3. **Configure Environment Variables**:
 
-   Edit the `.env` file to set the appropriate values for your setup if needed. For instance, specify the `MORPH_HOME` if you plan to user your specified directory as your node data home. By default, it takes  `./mainnet` as the node data home for mainnet network.
+   Edit `.env` (Mainnet) or `.env_hoodi` (Hoodi) if needed. For example, set `MORPH_HOME` (or `RETH_HOME` independently) to store data on an external disk, and replace the public `L1_ETH_RPC` / `L1_BEACON_CHAIN_RPC` defaults with dedicated endpoints for production or validator workloads.
 
-4. **Download and Decompress Snapshot (Optional but Recommended)**:
+4. **One-Command Quickstart (Recommended)**:
 
-- To expedite synchronization, download the latest snapshot:
+   Downloads the matching snapshot (with automatic `.sha256` verification), places the data, generates `jwt-secret.txt`, and starts the node:
 
-    ```bash
-    make download-and-decompress-mainnet-snapshot
-    ```
+   ```bash
+   # morph-reth (Docker)
+   make quickstart-mainnet-reth-node
+   make quickstart-hoodi-reth-node
 
-- For Hoodi testnet, use the corresponding command:
+   # go-ethereum (Docker)
+   make quickstart-mainnet-node
+   make quickstart-hoodi-node
+   ```
 
-    ```bash
-    make download-and-decompress-hoodi-snapshot
-    ```
+5. **Manual Snapshot Download and Placement (Optional)**:
 
-- After downloading the snapshot, you need to manually place the decompressed data files in the appropriate node data directories. Alternatively, use the `quickstart-*` targets (e.g. `make quickstart-mainnet-node`) which handle snapshot download and placement automatically.
-    - `make download-and-decompress-*` now extracts snapshots under network directories (`../mainnet` or `../hoodi`).
-    - For example, if the snapshot folder is named `snapshot-20260415-1`, move the directory to the `MORPH_HOME` directories:
-        ```
-        mv ${MORPH_HOME}/snapshot-20260415-1/geth ${MORPH_HOME}/geth-data
-        mv ${MORPH_HOME}/snapshot-20260415-1/data/* ${MORPH_HOME}/node-data/data
-        ```
+   - Download and extract the latest **reth** snapshot (verifies `.sha256` automatically; set `SKIP_SHA256_CHECK=1` to bypass):
 
-    - The folder structure will be like
-        ```
-        └── ${MORPH_HOME}
-            ├── geth-data // data directory for geth
-            │   └── geth // directory from snapshot/geth
-            └── node-data // data directory for node
-                ├── config
-                │   ├── config.toml
-                │   └── genesis.json
-                └── data // data directory from snapshot/node
-        ```
+     ```bash
+     make download-and-decompress-mainnet-reth-snapshot
+     make download-and-decompress-hoodi-reth-snapshot
+     ```
 
-    - **Reth uses a different snapshot** (the `*-reth-*` rows in the snapshot
-      table) with a different execution-client layout. Its tarball contains a
-      `reth-data/` tree plus the same `data/` for the node. `static-nodes.json`
-      is not in the snapshot; the `quickstart-*-reth-*` / `setup-snapshot-data-reth`
-      helpers copy it from `geth-data/` into `reth-data/` for `--trusted-peers`.
-      For example, if the reth snapshot folder is named `snapshot-archive-reth-20260902-1`,
-      move the directories into the `MORPH_HOME` directories:
-        ```
-        mv ${MORPH_HOME}/snapshot-archive-reth-20260902-1/reth-data/* ${MORPH_HOME}/reth-data
-        mv ${MORPH_HOME}/snapshot-archive-reth-20260902-1/data/* ${MORPH_HOME}/node-data/data
-        ```
-      The folder structure will be like
-        ```
-        └── ${MORPH_HOME}
-            ├── reth-data // data directory for reth
-            │   ├── db // from snapshot/reth-data
-            │   ├── static_files // from snapshot/reth-data
-            │   ├── rocksdb // from snapshot/reth-data
-            │   ├── morph // from snapshot/reth-data
-            │   └── static-nodes.json // copied from geth-data, parsed into --trusted-peers
-            └── node-data // data directory for node
-                ├── config
-                │   ├── config.toml
-                │   └── genesis.json
-                └── data // data directory from snapshot/node
-        ```
+   - Or download the latest **geth** snapshot:
 
+     ```bash
+     make download-and-decompress-mainnet-snapshot
+     make download-and-decompress-hoodi-snapshot
+     ```
 
-5. **Run the Node**:
+   - **Reth snapshot layout** (`*-reth-*` rows in the snapshot table): its tarball contains a `reth-data/` tree plus `data/` for `morph-node`. `static-nodes.json` is already tracked in `mainnet/reth-data/` and `hoodi/reth-data/` and parsed into `--trusted-peers`. When placing manually (first `set -a; source .env; set +a` or `.env_hoodi`), clear any previous `node-data/data/` and `node-data/node-data/` contents first so `mv` does not collide with stale directories and `morphnode` starts from the snapshot's L1 heights:
 
-- Start the node using Docker Compose:
+     ```bash
+     rm -rf ${RETH_HOME}/reth-data/db ${RETH_HOME}/reth-data/static_files \
+            ${RETH_HOME}/reth-data/rocksdb ${RETH_HOME}/reth-data/morph \
+            ${RETH_HOME}/reth-data/historical-proofs ${RETH_HOME}/reth-data/reth.toml
+     rm -rf ${RETH_HOME}/node-data/data/* ${RETH_HOME}/node-data/node-data
+     mv ${RETH_HOME}/snapshot-archive-reth-20261117-1/reth-data/* ${RETH_HOME}/reth-data/
+     mv ${RETH_HOME}/snapshot-archive-reth-20261117-1/data/* ${RETH_HOME}/node-data/data/
+     ```
 
-    ```bash
-    make run-node
-    ```
+     Directory layout:
 
-  For Hoodi testnet, run
+     ```text
+     └── ${RETH_HOME}
+         ├── reth-data // data directory for morph-reth
+         │   ├── db // from snapshot/reth-data
+         │   ├── static_files // from snapshot/reth-data
+         │   ├── rocksdb // from snapshot/reth-data
+         │   ├── morph // from snapshot/reth-data (reference index)
+         │   ├── logs // rotating reth.log files under logs/<chain_id>/
+         │   └── static-nodes.json // tracked in repo, parsed into --trusted-peers
+         └── node-data // data directory for morph-node
+             ├── config
+             │   ├── config.toml
+             │   └── genesis.json
+             └── data // data directory from snapshot/data
+     ```
 
-    ```bash
-    make run-hoodi-node
-    ```
+   - **Geth snapshot layout**:
 
-- This command will set up and run the node based on the configurations specified in your .env file.
+     ```bash
+     rm -rf ${MORPH_HOME}/geth-data/geth ${MORPH_HOME}/node-data/data/* ${MORPH_HOME}/node-data/node-data
+     mv ${MORPH_HOME}/snapshot-20261117-1/geth ${MORPH_HOME}/geth-data/
+     mv ${MORPH_HOME}/snapshot-20261117-1/data/* ${MORPH_HOME}/node-data/data/
+     ```
 
-### Running with reth instead of geth
+     Directory layout:
 
-The node can run with **reth** (`morph-reth`) as its execution client instead of
-geth. Reth uses a **separate execution-client data directory** (`${MORPH_HOME}/reth-data`)
-and, importantly, a **different snapshot** than geth (see the [Snapshot Information](#snapshot-information)
-table — reth snapshots are the `*-reth-*` rows). The `morph-node` (derivation) side
-is identical; only the execution client and its snapshot differ.
+     ```text
+     └── ${MORPH_HOME}
+         ├── geth-data // data directory for geth
+         │   └── geth // directory from snapshot/geth
+         └── node-data // data directory for morph-node
+             ├── config
+             │   ├── config.toml
+             │   └── genesis.json
+             └── data // data directory from snapshot/data
+     ```
 
-- Start a reth-backed node with Docker Compose:
+6. **Run the Node**:
 
-    ```bash
-    make run-reth-node        # mainnet
-    make run-hoodi-reth-node  # hoodi
-    ```
+   ```bash
+   # morph-reth (detached Docker Compose)
+   make run-reth-node        # mainnet
+   make run-hoodi-reth-node  # hoodi
 
-  Stop / remove:
+   # go-ethereum (detached Docker Compose)
+   make run-node             # mainnet
+   make run-hoodi-node       # hoodi
+   ```
 
-    ```bash
-    make stop-reth-node
-    make rm-reth-node
-    ```
+### Running with `morph-reth`
 
-- Or use a one-command quickstart (downloads the reth snapshot, places the data, and runs):
+`morph-reth` uses a **separate execution-client data directory** (`${RETH_HOME}/reth-data`) and a **different snapshot** than `geth` (the `*-reth-*` rows in the [Snapshot Information](#snapshot-information) table). The `morph-node` consensus/derivation layer is identical, but its `node-data/data` MUST come from the same paired snapshot as `reth-data`.
 
-    ```bash
-    make quickstart-mainnet-reth-node   # mainnet, Docker
-    make quickstart-hoodi-reth-node     # hoodi, Docker
-    ```
+- **Docker Compose**:
 
-- **Binary mode** (build `morph-reth` from source with `cargo`, then run the binaries directly):
+  ```bash
+  make run-reth-node              # mainnet (detached, sets RETH_UID/RETH_GID to host user)
+  make run-hoodi-reth-node        # hoodi
+  make stop-reth-node             # stops mainnet morph-node first, then morph-reth cleanly
+  make rm-reth-node
+  make stop-hoodi-reth-node       # stops hoodi stack (when RETH_CONTAINER_NAME differs in .env_hoodi)
+  make rm-hoodi-reth-node
+  make clean-mainnet-reth         # clean mainnet reth + node DBs (keeps config & static-nodes.json)
+  make clean-hoodi-reth           # clean hoodi reth + node DBs
+  ```
 
-    ```bash
-    make build-reth-all              # builds morph-reth + morphnode into ./bin
-    make run-reth-node-binary        # mainnet
-    make run-hoodi-reth-node-binary  # hoodi
-    make stop-binary                 # stops geth/reth/morphnode
-    # or one-command: make quickstart-mainnet-reth-node-binary / quickstart-hoodi-reth-node-binary
-    ```
+  > **Bind-mount permissions on Linux**: the published `ghcr.io/morph-l2/morph-reth` image sets `USER morph-reth` (non-root system UID), while `ghcr.io/morph-l2/node` and `ghcr.io/morph-l2/go-ethereum` default to `root`. All Makefile targets automatically pass host UID/GID (`RETH_UID`/`RETH_GID` for `docker-compose.reth.yml`, `MORPH_UID`/`MORPH_GID` for `docker-compose.yml`) to both the execution client and `morph-node` containers so host bind mounts stay owned by your host user (ensuring `make clean-*`, snapshot updates, and switching between Docker and binary modes work without `Permission denied`). Direct `docker compose` invocations fall back to `0:0` unless overridden.
 
-    `build-reth` clones `morph-reth` into `../morph-reth` and checks out a pinned
-    tag `v$(RETH_VERSION)` (default `1.5.0`, kept in sync with the image in
-    `docker-compose.reth.yml`) so the binary and Docker paths run the same version.
-    Bump it in one place with `make set-versions RETH_VERSION=1.4.0 ...` (rewrites the
-    compose image tag), or build a one-off with `make build-reth RETH_VERSION=1.4.0`.
+- **Binary mode** (pre-built Linux binary or build from the pinned `morph-reth` git submodule):
 
-`morph-reth` reads the boot nodes from `static-nodes.json` and passes them to
-`--trusted-peers` (discovery is disabled). The snapshot does **not** contain
-`static-nodes.json`, so the snapshot setup copies it from `${MORPH_HOME}/geth-data/static-nodes.json`
-into `${MORPH_HOME}/reth-data/`. The reth launch command used by the entrypoint is:
+  ```bash
+  # Option A (Linux x86_64 / aarch64): download official verified release binary
+  make download-reth-binary build-morphnode
 
-```bash
-morph-reth node \
-  --chain <mainnet|hoodi> \
-  --datadir $RETH_DATA_DIR \
-  --http --http.addr 0.0.0.0 --http.port 8545 --http.corsdomain '*' \
-  --http.api web3,eth,txpool,net,trace \
-  --ws --ws.addr 0.0.0.0 --ws.port 8546 --ws.origins '*' \
-  --ws.api web3,eth,txpool,net,trace \
-  --authrpc.addr 0.0.0.0 --authrpc.port 8551 --authrpc.jwtsecret /jwt-secret.txt \
-  --disable-discovery --nat none \
-  --metrics 0.0.0.0:6060 \
-  --log.file.directory $LOG_DIR --log.file.filter info \
-  --trusted-peers $TRUSTED_PEERS   # parsed from static-nodes.json
-```
+  # Option B: build both morph-reth and morphnode from source
+  make build-reth-all
+
+  # Start / stop
+  make run-reth-node-binary        # mainnet
+  make run-hoodi-reth-node-binary  # hoodi
+  make stop-binary                 # stops morphnode first, then waits for reth/geth DB flush
+
+  # Or one-command quickstart (builds from source + downloads reth snapshot + runs)
+  make quickstart-mainnet-reth-node-binary
+  make quickstart-hoodi-reth-node-binary
+  ```
+
+  `build-reth` initializes the `morph-reth` git submodule (`../morph-reth`) and builds the pinned tag `v$(RETH_VERSION)` (default `1.5.0`, kept in sync with the image in `docker-compose.reth.yml`) using the `profiling` Cargo profile (override with `RETH_BUILD_PROFILE=release`). Both `build-reth` and `download-reth-binary` verify the installed binary's `--version` against `RETH_VERSION` and automatically refresh it on version bumps (or when `FORCE_BUILD=1`). Bump all versions together with:
+
+  ```bash
+  make set-versions GETH_VERSION=2.2.8 NODE_VERSION=0.6.5 RETH_VERSION=1.5.0
+  ```
+
+- **Launch command & customization**:
+
+  `entrypoint-reth.sh` parses `static-nodes.json` into `--trusted-peers` (with discovery disabled) and launches:
+
+  ```bash
+  morph-reth node \
+    --chain <mainnet|hoodi> \
+    --datadir $RETH_DATADIR \
+    --ipcdisable \
+    --http --http.addr 0.0.0.0 --http.port 8545 --http.corsdomain '*' \
+    --http.api "$RETH_HTTP_API" \
+    --ws --ws.addr 0.0.0.0 --ws.port 8546 --ws.origins '*' \
+    --ws.api "$RETH_WS_API" \
+    --authrpc.addr 0.0.0.0 --authrpc.port 8551 --authrpc.jwtsecret /jwt-secret.txt \
+    --disable-discovery --nat none \
+    --metrics 0.0.0.0:6060 \
+    --log.file.directory "$LOG_DIR" --log.file.filter "$RETH_LOG_FILTER" \
+    --trusted-peers "$TRUSTED_PEERS" \
+    $RETH_EXTRA_FLAGS
+  ```
+
+  Configurable environment variables in `.env` / `.env_hoodi`:
+  - `RETH_HTTP_API` / `RETH_WS_API`: default `web3,debug,eth,txpool,net,trace`. Note: in `morph-reth v1.5.0` the `morph_` RPC namespace (`morph_getTransactionHashesByReference`) is registered unconditionally and `"morph"` is rejected by `--http.api`/`--ws.api`. When upgrading to a release containing `morph-reth` PR #241 (`>v1.5.0`), append `,morph` to `RETH_HTTP_API` / `RETH_WS_API` to keep `morph_` methods enabled.
+  - `RETH_EXTRA_FLAGS`: extra CLI flags appended verbatim to `morph-reth node` (e.g. `--full`, `--txpool.*`, `--engine.persistence-threshold`).
+  - `RETH_LOG_FILTER`: rotating log file filter (default `info`, written under `reth-data/logs/<chain_id>/reth.log`).
+  - `RETH_METRICS_PORT` / `RETH_P2P_PORT` / `RETH_RPC_PORT` / `RETH_WS_PORT`: host port bindings for Docker Compose (Prometheus metrics on `6060` work with the unified Grafana dashboard shipped in `morph-reth/etc/`).
+
+- **Storage & pruning constraint**:
+
+  `morph-reth` runs in archive mode by default, matching `snapshot-archive-reth-*`. Do **not** pass `--minimal` or `--prune.bodies.*` in `RETH_EXTRA_FLAGS`: Morph's mandatory reference index requires canonical block bodies from Jade onward, and `morph-reth` refuses to start if bodies-history pruning is configured.
+
+- **Historical proofs (`--proofs-history`, optional for prover-facing nodes)**:
+
+  Set `RETH_PROOFS_HISTORY=true` (and optionally `RETH_PROOFS_WINDOW`, `RETH_PROOF_PERMITS`) in `.env` / `.env_hoodi` **only on a restored post-Jade paired snapshot** (never an empty DB). `entrypoint-reth.sh` verifies `${RETH_DATADIR}/db` exists, idempotently runs `morph-reth proofs init`, and launches `morph-reth node --proofs-history`.
+
+  On first start, `proofs init` copies the full state at the current tip into `reth-data/historical-proofs`; on mainnet this can take a long time (progress and ETA are logged as `Processed entries`). The engine RPC only opens after it finishes, so binary mode (`run-binary-reth.sh`) waits without a timeout when `RETH_PROOFS_HISTORY=true` (set `RETH_READY_TIMEOUT=<seconds>` to bound it), and in Docker the healthcheck reports `unhealthy` until then (the container is not restarted). Init is resumable: stopping during init (Ctrl+C, `make stop-binary`, `docker stop`) interrupts it cleanly and the next start continues from the last committed batch, as long as the chain tip has not moved in between. If the node was run without `RETH_PROOFS_HISTORY` after an interrupted init, delete `reth-data/historical-proofs` before enabling it again.
+
+### Running with `go-ethereum` (`geth`)
+
+- **Docker Compose**:
+
+  ```bash
+  make run-node            # mainnet (detached, sets MORPH_UID/MORPH_GID to host user)
+  make run-hoodi-node      # hoodi
+  make stop-node           # stops morph-node first, then morph-geth cleanly
+  make rm-node
+  make clean-mainnet-binary # clean mainnet geth + node DBs (keeps config & static-nodes.json)
+  make clean-hoodi-binary   # clean hoodi geth + node DBs
+  ```
+
+- **Binary mode** (build `geth` + `morphnode` from the pinned git submodules):
+
+  ```bash
+  make build                    # builds ./bin/geth and ./bin/morphnode
+  make run-node-binary          # mainnet
+  make run-hoodi-node-binary    # hoodi
+  make stop-binary              # stops morphnode first, then waits for geth DB flush
+
+  # Or one-command quickstart (builds + downloads geth snapshot + runs)
+  make quickstart-mainnet-node-binary
+  make quickstart-hoodi-node-binary
+  ```
+
+### Migrating from `geth` to `morph-reth`
+
+Because `morph-reth` and `geth` use different snapshot formats and their EL state must stay locked to `morph-node`'s `node-data/data` at the exact same block height, do **not** point `morph-reth` at a `geth` datadir or reuse `node-data/data` from a running `geth` node.
+
+- **Option A — In-place cutover**:
+
+  1. Stop and remove the `geth` stack: `make stop-node && make rm-node` (or `make stop-binary`).
+  2. Clean old snapshot data (keeps `config.toml`, `genesis.json`, `static-nodes.json`): `make clean-mainnet-binary` (or `make clean-hoodi-binary`).
+  3. Bootstrap and start `morph-reth` with its paired snapshot: `make quickstart-mainnet-reth-node` (or `make quickstart-hoodi-reth-node`). Note: `setup-snapshot-data-reth` also safely replaces any leftover `node-data/data/*` and `node-data/node-data` automatically.
+  4. Once verified, you can reclaim disk space from `${MORPH_HOME}/geth-data/geth`.
+
+- **Option B — Side-by-side / shadow run before cutting over traffic**:
+
+  Use distinct `RETH_HOME`, `JWT_SECRET_FILE`, ports, container names, and `COMPOSE_PROJECT_NAME` so `morph-reth` runs alongside an existing `geth` node without collisions:
+
+  ```bash
+  # 1. One-command bootstrap + foreground shadow run (creates jwt-secret.txt,
+  #    copies config/static-nodes.json, restores the reth snapshot, and starts both containers):
+  make quickstart-mainnet-reth-node \
+    RETH_HOME=/data/morph-mainnet-reth \
+    JWT_SECRET_FILE=/data/morph-mainnet-reth/jwt-secret.txt \
+    RETH_RPC_PORT=18545 RETH_WS_PORT=18546 RETH_METRICS_PORT=16060 RETH_P2P_PORT=30304 \
+    RETH_CONTAINER_NAME=morph-reth-shadow RETH_NODE_CONTAINER_NAME=morph-node-shadow \
+    COMPOSE_PROJECT_NAME=morph-reth-shadow
+
+  # 2. Or, after bootstrapping RETH_HOME and jwt-secret.txt, run detached:
+  RETH_UID=$(id -u) RETH_GID=$(id -g) \
+  RETH_HOME=/data/morph-mainnet-reth \
+  JWT_SECRET_FILE=/data/morph-mainnet-reth/jwt-secret.txt \
+  RETH_RPC_PORT=18545 RETH_WS_PORT=18546 RETH_METRICS_PORT=16060 RETH_P2P_PORT=30304 \
+  RETH_CONTAINER_NAME=morph-reth-shadow RETH_NODE_CONTAINER_NAME=morph-node-shadow \
+  COMPOSE_PROJECT_NAME=morph-reth-shadow \
+  docker compose -f docker-compose.reth.yml --env-file .env up -d node
+
+  # 3. Stop and remove only the shadow stack (do NOT run plain `make stop-reth-node`,
+  #    which targets the default `morph-node`/`morph-reth` container names):
+  make stop-reth-node rm-reth-node \
+    RETH_CONTAINER_NAME=morph-reth-shadow RETH_NODE_CONTAINER_NAME=morph-node-shadow
+  ```
 
 ### Running as a validator (batch verification mode)
 
-There is no separate validator service anymore — every node self-verifies L1 batches. The
-mode is controlled by `DERIVATION_VERIFY_MODE` (`--derivation.verify-mode`) in the env file:
+There is no separate validator service anymore — every node self-verifies L1 batches. The mode is controlled by `DERIVATION_VERIFY_MODE` (`--derivation.verify-mode`) in the env file:
 
-- `local` (default): rebuild the blob from local L2 blocks and compare versioned hashes
-  against L1. No beacon fetch on the happy path.
-- `layer1`: pull the L1 beacon blob, decode it, and derive via the engine — equivalent to
-  the former validator node.
+- `local` (default): rebuild the blob from local L2 blocks and compare versioned hashes against L1. No beacon fetch on the happy path.
+- `layer1`: pull the L1 beacon blob, decode it, and derive via the engine — equivalent to the former validator node.
 
-`L1_BEACON_CHAIN_RPC` is required in **both** modes — the node exits at startup without it.
-`local` just doesn't fetch the blob on the happy path; `layer1` fetches it every batch.
+`L1_BEACON_CHAIN_RPC` is required in **both** modes — the node exits at startup without it, and it must point to an L1 **Beacon REST API** (`/eth/v1/beacon/...`), not an L1 execution JSON-RPC URL.
 
-`layer1` is what the former validator node did. Two ways to enable it:
+Two ways to enable `layer1` mode:
 
-- **Validator commands** (kept for backward compatibility): `make run-validator` /
-  `make run-hoodi-validator` (or the `-binary` variants) run the single node in `layer1`
-  mode. Stop/remove with `make stop-validator` / `make rm-validator` (aliases of
-  `make stop-node` / `make rm-node`).
-- **Env var:** set `DERIVATION_VERIFY_MODE=layer1` in `.env` / `.env_hoodi`, then `make run-node`.
+- **Validator commands** (reth and geth):
+  - **Reth (Docker)**: `make run-reth-validator` / `make run-hoodi-reth-validator` (stop/remove: `make stop-reth-validator` / `make rm-reth-validator`).
+  - **Reth (Binary)**: `make run-reth-validator-binary` / `make run-hoodi-reth-validator-binary`.
+  - **Geth (Docker / Binary)**: `make run-validator` / `make run-hoodi-validator` (or `-binary`; stop/remove: `make stop-validator` / `make rm-validator`).
+- **Env var**: set `DERIVATION_VERIFY_MODE=layer1` in `.env` / `.env_hoodi`, then run `make run-reth-node` (or `make run-node`).
 
-There is no separate validator container anymore — both paths run the same `morph-node`.
-
-> `L1_SEQUENCER_CONTRACT` and `CONSENSUS_SWITCH_HEIGHT` are hardcoded per-network defaults
-> in the binary and must not be set as operator config.
+> `L1_SEQUENCER_CONTRACT` and `CONSENSUS_SWITCH_HEIGHT` are hardcoded per-network defaults in the binary and must not be set as operator config.
 
 ## Snapshot Information
 
-The table below provides the node snapshot data and corresponding download URLs. Ensure `DERIVATION_START_HEIGHT`, `L1_MSG_START_HEIGHT`, and `L2_BASE_HEIGHT` in `.env`/`.env_hoodi` match the selected snapshot.
+The table below provides the node snapshot data and corresponding download URLs. Ensure the snapshot name and heights in `.env`/`.env_hoodi` match the selected snapshot.
 
-> **geth vs reth snapshots:** rows whose name contains `reth` (e.g. `snapshot-archive-reth-*`)
-> are for the **reth** execution client and must be used with the `*-reth-*` make targets;
-> the other rows are **geth** snapshots. The two are not interchangeable. Set
-> `MAINNET_SNAPSHOT_NAME`/`HOODI_SNAPSHOT_NAME` for geth and
-> `MAINNET_RETH_SNAPSHOT_NAME`/`HOODI_RETH_SNAPSHOT_NAME` for reth in the env files.
+> **geth vs reth snapshots:** rows whose name contains `reth` (e.g. `snapshot-archive-reth-*`) are for the **reth** execution client and must be used with the `*-reth-*` make targets; the other rows are **geth** snapshots. The two are not interchangeable. Set `MAINNET_SNAPSHOT_NAME`/`HOODI_SNAPSHOT_NAME` for geth and `MAINNET_RETH_SNAPSHOT_NAME`/`HOODI_RETH_SNAPSHOT_NAME` for reth in the env files.
 >
-> Because the two clients use different snapshots, the height variables are also split:
-> the geth path uses `DERIVATION_START_HEIGHT`/`L1_MSG_START_HEIGHT`/`L2_BASE_HEIGHT`, and
-> the reth path uses `RETH_DERIVATION_START_HEIGHT`/`RETH_L1_MSG_START_HEIGHT`/`RETH_L2_BASE_HEIGHT`.
-> Ensure each set matches the height row of its selected snapshot.
+> Because the two clients use different snapshots, the height variables are also split: the geth path uses `DERIVATION_START_HEIGHT`/`L1_MSG_START_HEIGHT`/`L2_BASE_HEIGHT`, and the reth path uses `RETH_DERIVATION_START_HEIGHT`/`RETH_L1_MSG_START_HEIGHT`/`RETH_L2_BASE_HEIGHT`. Ensure each set matches the height row of its selected snapshot.
 
-**For mainnet** (reth is currently in an internal testing phase and is not yet recommended for production use):
+**For mainnet**:
 
 | Snapshot Name                                                                         | Derivation Start Height | L1 Msg Start Height | L2 Base Height |
 |:--------------------------------------------------------------------------------------|:------------------------|:--------------------|:---------------|
@@ -232,7 +318,7 @@ The table below provides the node snapshot data and corresponding download URLs.
 | [snapshot-20261017-1](https://snapshot.morph.network/mainnet/snapshot-20261017-1.tar.gz) | 26208397 | 26205946 | 28394410 |
 | [snapshot-archive-reth-20261017-1](https://snapshot.morph.network/mainnet/snapshot-archive-reth-20261017-1.tar.gz) | 26208397 | 26205946 | 28394410 |
 
-**For hoodi testnet** (reth is currently in an internal testing phase and is not yet recommended for production use):
+**For hoodi testnet**:
 
 | Snapshot Name                                                                       | Derivation Start Height | L1 Msg Start Height | L2 Base Height |
 |:------------------------------------------------------------------------------------|:------------------------|:--------------------|:---------------|
@@ -248,27 +334,18 @@ The table below provides the node snapshot data and corresponding download URLs.
 
 ## Verifying Snapshot Integrity
 
-Each snapshot has a SHA-256 checksum file at the same URL with a `.sha256`
-suffix. Compute the hash and compare it against the `.sha256` file — use
-whichever command is available on your system:
+The `Makefile` download and `quickstart-*` targets automatically fetch the `.sha256` checksum file alongside each snapshot and verify it before extraction (set `SKIP_SHA256_CHECK=1` to bypass). For manual downloads, compute the hash and compare it against the `.sha256` file:
 
 ```bash
+sha256sum snapshot.tar.gz
+# or
 shasum -a 256 snapshot.tar.gz
 # or
 openssl dgst -sha256 snapshot.tar.gz
 ```
 
 ## Documentation
+
 For detailed information on Morph and its ecosystem, refer to the official documentation:
 
-- [Morph Documentation](https://morphl2.io)
-
-By following these steps, you can set up and run a Morph node efficiently using Docker. For any questions or support, please refer to the official Morph community channels.
-
-
-
-
-
-
-
-
+- [Morph Documentation](https://docs.morph.network/)
