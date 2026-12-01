@@ -39,6 +39,7 @@ jobs:
             download-and-decompress-mainnet-snapshot download-and-decompress-hoodi-snapshot \
             download-and-decompress-mainnet-reth-snapshot download-and-decompress-hoodi-reth-snapshot \
             clean-mainnet-binary clean-hoodi-binary clean-mainnet-reth clean-hoodi-reth \
+            stop-reth-node rm-reth-node stop-hoodi-reth-node rm-hoodi-reth-node \
             stop-binary >/dev/null
 
       - name: Verify JSON, versions, snapshots, and data.zip consistency

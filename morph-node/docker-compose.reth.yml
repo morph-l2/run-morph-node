@@ -63,6 +63,9 @@ services:
       reth:
         condition: service_started
     image: ghcr.io/morph-l2/node:0.6.5
+    # Run with the same host UID:GID as reth so node-data/ stays writable by the
+    # host user on Linux (for `make clean-*`, snapshot updates, and binary mode).
+    user: "${RETH_UID:-0}:${RETH_GID:-0}"
     restart: unless-stopped
     # give the process time to shut down cleanly on docker stop before it is SIGKILLed (default 10s)
     stop_grace_period: 1m

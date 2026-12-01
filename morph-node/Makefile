@@ -1,17 +1,21 @@
 include .env
 
-# Capture mainnet paths and snapshot names before .env_hoodi overwrites them (:= forces immediate expansion)
+# Capture mainnet paths, container names, and snapshot names before .env_hoodi overwrites them (:= forces immediate expansion)
 MORPH_HOME_MAINNET := $(MORPH_HOME)
 RETH_HOME_MAINNET := $(RETH_HOME)
 JWT_SECRET_FILE_MAINNET := $(JWT_SECRET_FILE)
 MAINNET_SNAPSHOT_NAME := $(MAINNET_SNAPSHOT_NAME)
 MAINNET_RETH_SNAPSHOT_NAME := $(MAINNET_RETH_SNAPSHOT_NAME)
+RETH_CONTAINER_NAME_MAINNET := $(RETH_CONTAINER_NAME)
+RETH_NODE_CONTAINER_NAME_MAINNET := $(RETH_NODE_CONTAINER_NAME)
 
 include .env_hoodi
 
 MORPH_HOME_HOODI := $(MORPH_HOME)
 RETH_HOME_HOODI := $(RETH_HOME)
 JWT_SECRET_FILE_HOODI := $(JWT_SECRET_FILE)
+RETH_CONTAINER_NAME_HOODI := $(RETH_CONTAINER_NAME)
+RETH_NODE_CONTAINER_NAME_HOODI := $(RETH_NODE_CONTAINER_NAME)
 
 # Prefer Docker Compose v2 (`docker compose`) and fall back to legacy `docker-compose`.
 COMPOSE ?= $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
@@ -29,8 +33,10 @@ SKIP_SHA256_CHECK ?= 0
 .PHONY: generate-jwt generate-jwt-hoodi \
 	run-node run-hoodi-node stop-node rm-node \
 	run-reth-node run-hoodi-reth-node stop-reth-node rm-reth-node \
+	stop-hoodi-reth-node rm-hoodi-reth-node \
 	run-validator run-hoodi-validator stop-validator rm-validator \
 	run-reth-validator run-hoodi-reth-validator stop-reth-validator rm-reth-validator \
+	stop-hoodi-reth-validator rm-hoodi-reth-validator \
 	submodule-init set-versions \
 	build-geth build-morphnode build-reth download-reth-binary build build-reth-all \
 	run-node-binary run-hoodi-node-binary \
@@ -59,12 +65,14 @@ generate-jwt-hoodi:
 run-node: generate-jwt
 	@echo "You are about to run a Mainnet node."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
-	$(COMPOSE) --env-file .env up -d node
+	@mkdir -p "$(MORPH_HOME_MAINNET)/geth-data" "$(MORPH_HOME_MAINNET)/node-data/data"
+	MORPH_UID=$$(id -u) MORPH_GID=$$(id -g) $(COMPOSE) --env-file .env up -d node
 
 run-hoodi-node: generate-jwt-hoodi
 	@echo "You are about to run a Hoodi node."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
-	$(COMPOSE) --env-file .env_hoodi up -d node
+	@mkdir -p "$(MORPH_HOME_HOODI)/geth-data" "$(MORPH_HOME_HOODI)/node-data/data"
+	MORPH_UID=$$(id -u) MORPH_GID=$$(id -g) $(COMPOSE) --env-file .env_hoodi up -d node
 
 stop-node:
 	@docker stop morph-node 2>/dev/null || true
@@ -78,19 +86,28 @@ rm-node:
 run-reth-node: generate-jwt
 	@echo "You are about to run a Mainnet node with the reth execution client."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
+	@mkdir -p "$(RETH_HOME_MAINNET)/reth-data/logs" "$(RETH_HOME_MAINNET)/node-data/data"
 	RETH_UID=$$(id -u) RETH_GID=$$(id -g) $(COMPOSE) -f docker-compose.reth.yml --env-file .env up -d node
 
 run-hoodi-reth-node: generate-jwt-hoodi
 	@echo "You are about to run a Hoodi node with the reth execution client."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
+	@mkdir -p "$(RETH_HOME_HOODI)/reth-data/logs" "$(RETH_HOME_HOODI)/node-data/data"
 	RETH_UID=$$(id -u) RETH_GID=$$(id -g) $(COMPOSE) -f docker-compose.reth.yml --env-file .env_hoodi up -d node
 
 stop-reth-node:
-	@docker stop $(RETH_NODE_CONTAINER_NAME) 2>/dev/null || true
-	docker stop $(RETH_CONTAINER_NAME)
+	@docker stop $(RETH_NODE_CONTAINER_NAME_MAINNET) 2>/dev/null || true
+	docker stop $(RETH_CONTAINER_NAME_MAINNET)
 
 rm-reth-node:
-	docker rm $(RETH_NODE_CONTAINER_NAME) $(RETH_CONTAINER_NAME)
+	docker rm $(RETH_NODE_CONTAINER_NAME_MAINNET) $(RETH_CONTAINER_NAME_MAINNET)
+
+stop-hoodi-reth-node:
+	@docker stop $(RETH_NODE_CONTAINER_NAME_HOODI) 2>/dev/null || true
+	docker stop $(RETH_CONTAINER_NAME_HOODI)
+
+rm-hoodi-reth-node:
+	docker rm $(RETH_NODE_CONTAINER_NAME_HOODI) $(RETH_CONTAINER_NAME_HOODI)
 
 ## Validator commands, kept for backward compatibility. A "validator" is now just
 ## the single node run in layer1 batch-verification mode (--derivation.verify-mode=layer1:
@@ -100,12 +117,14 @@ rm-reth-node:
 run-validator: generate-jwt
 	@echo "You are about to run a Mainnet node in validator mode (--derivation.verify-mode=layer1)."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
-	DERIVATION_VERIFY_MODE=layer1 $(COMPOSE) --env-file .env up -d node
+	@mkdir -p "$(MORPH_HOME_MAINNET)/geth-data" "$(MORPH_HOME_MAINNET)/node-data/data"
+	MORPH_UID=$$(id -u) MORPH_GID=$$(id -g) DERIVATION_VERIFY_MODE=layer1 $(COMPOSE) --env-file .env up -d node
 
 run-hoodi-validator: generate-jwt-hoodi
 	@echo "You are about to run a Hoodi node in validator mode (--derivation.verify-mode=layer1)."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
-	DERIVATION_VERIFY_MODE=layer1 $(COMPOSE) --env-file .env_hoodi up -d node
+	@mkdir -p "$(MORPH_HOME_HOODI)/geth-data" "$(MORPH_HOME_HOODI)/node-data/data"
+	MORPH_UID=$$(id -u) MORPH_GID=$$(id -g) DERIVATION_VERIFY_MODE=layer1 $(COMPOSE) --env-file .env_hoodi up -d node
 
 stop-validator: stop-node
 
@@ -115,16 +134,22 @@ rm-validator: rm-node
 run-reth-validator: generate-jwt
 	@echo "You are about to run a Mainnet reth node in validator mode (--derivation.verify-mode=layer1)."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
+	@mkdir -p "$(RETH_HOME_MAINNET)/reth-data/logs" "$(RETH_HOME_MAINNET)/node-data/data"
 	RETH_UID=$$(id -u) RETH_GID=$$(id -g) DERIVATION_VERIFY_MODE=layer1 $(COMPOSE) -f docker-compose.reth.yml --env-file .env up -d node
 
 run-hoodi-reth-validator: generate-jwt-hoodi
 	@echo "You are about to run a Hoodi reth node in validator mode (--derivation.verify-mode=layer1)."
 	@{ [ -t 0 ] || { echo "Error: interactive confirmation required (run in a TTY)."; exit 1; }; printf "Continue? [Y/n] "; read confirm; if [ "$$confirm" = "n" ] || [ "$$confirm" = "N" ]; then exit 1; fi; }
+	@mkdir -p "$(RETH_HOME_HOODI)/reth-data/logs" "$(RETH_HOME_HOODI)/node-data/data"
 	RETH_UID=$$(id -u) RETH_GID=$$(id -g) DERIVATION_VERIFY_MODE=layer1 $(COMPOSE) -f docker-compose.reth.yml --env-file .env_hoodi up -d node
 
 stop-reth-validator: stop-reth-node
 
 rm-reth-validator: rm-reth-node
+
+stop-hoodi-reth-validator: stop-hoodi-reth-node
+
+rm-hoodi-reth-validator: rm-hoodi-reth-node
 
 ## build from source (requires Go / Rust)
 submodule-init:
@@ -135,7 +160,7 @@ submodule-init:
 # Update submodule versions, docker-compose image tags, Makefile RETH_VERSION, and README in one shot.
 # Usage: make set-versions GETH_VERSION=2.2.8 NODE_VERSION=0.6.5 RETH_VERSION=1.5.0
 set-versions:
-	@if [ -z "$(GETH_VERSION)" ] || [ -z "$(NODE_VERSION)" ] || [ -z "$(RETH_VERSION)" ]; then \
+	@if [ -z "$(GETH_VERSION)" ] || [ -z "$(NODE_VERSION)" ] || [ -z "$(RETH_VERSION)" ] || [ "$(origin RETH_VERSION)" = "file" ]; then \
 		echo "Usage: make set-versions GETH_VERSION=<x.y.z> NODE_VERSION=<x.y.z> RETH_VERSION=<x.y.z>"; \
 		exit 1; \
 	fi
@@ -330,16 +355,22 @@ stop-binary:
 
 clean-mainnet-binary:
 	@echo "Cleaning mainnet geth snapshot data at $(MORPH_HOME_MAINNET) (keeping config)..."
-	rm -rf "$(MORPH_HOME_MAINNET)/geth-data/geth"
-	rm -rf "$(MORPH_HOME_MAINNET)/node-data/data/"*
+	rm -rf "$(MORPH_HOME_MAINNET)/geth-data/geth" \
+		"$(MORPH_HOME_MAINNET)/geth-data/geth.log"
+	rm -rf "$(MORPH_HOME_MAINNET)/node-data/data/"* \
+		"$(MORPH_HOME_MAINNET)/node-data/node-data" \
+		"$(MORPH_HOME_MAINNET)/node-data/node.log"
 	mkdir -p "$(MORPH_HOME_MAINNET)/node-data/data"
 	@printf '{\n  "height": "0",\n  "round": 0,\n  "step": 0\n}\n' > "$(MORPH_HOME_MAINNET)/node-data/data/priv_validator_state.json"
 	@echo "Mainnet snapshot data cleaned."
 
 clean-hoodi-binary:
 	@echo "Cleaning hoodi geth snapshot data at $(MORPH_HOME_HOODI) (keeping config)..."
-	rm -rf "$(MORPH_HOME_HOODI)/geth-data/geth"
-	rm -rf "$(MORPH_HOME_HOODI)/node-data/data/"*
+	rm -rf "$(MORPH_HOME_HOODI)/geth-data/geth" \
+		"$(MORPH_HOME_HOODI)/geth-data/geth.log"
+	rm -rf "$(MORPH_HOME_HOODI)/node-data/data/"* \
+		"$(MORPH_HOME_HOODI)/node-data/node-data" \
+		"$(MORPH_HOME_HOODI)/node-data/node.log"
 	mkdir -p "$(MORPH_HOME_HOODI)/node-data/data"
 	@printf '{\n  "height": "0",\n  "round": 0,\n  "step": 0\n}\n' > "$(MORPH_HOME_HOODI)/node-data/data/priv_validator_state.json"
 	@echo "Hoodi snapshot data cleaned."
@@ -356,9 +387,12 @@ clean-mainnet-reth:
 		"$(RETH_HOME_MAINNET)/reth-data/txpool-transactions-backup.rlp" \
 		"$(RETH_HOME_MAINNET)/reth-data/known-peers.json" \
 		"$(RETH_HOME_MAINNET)/reth-data/invalid_block_hooks" \
+		"$(RETH_HOME_MAINNET)/reth-data/reth.toml" \
 		"$(RETH_HOME_MAINNET)/reth-data/logs" \
 		"$(RETH_HOME_MAINNET)/reth-data/"reth.log*
-	rm -rf "$(RETH_HOME_MAINNET)/node-data/data/"*
+	rm -rf "$(RETH_HOME_MAINNET)/node-data/data/"* \
+		"$(RETH_HOME_MAINNET)/node-data/node-data" \
+		"$(RETH_HOME_MAINNET)/node-data/node.log"
 	mkdir -p "$(RETH_HOME_MAINNET)/node-data/data"
 	@printf '{\n  "height": "0",\n  "round": 0,\n  "step": 0\n}\n' > "$(RETH_HOME_MAINNET)/node-data/data/priv_validator_state.json"
 	@echo "Mainnet reth snapshot data cleaned."
@@ -375,9 +409,12 @@ clean-hoodi-reth:
 		"$(RETH_HOME_HOODI)/reth-data/txpool-transactions-backup.rlp" \
 		"$(RETH_HOME_HOODI)/reth-data/known-peers.json" \
 		"$(RETH_HOME_HOODI)/reth-data/invalid_block_hooks" \
+		"$(RETH_HOME_HOODI)/reth-data/reth.toml" \
 		"$(RETH_HOME_HOODI)/reth-data/logs" \
 		"$(RETH_HOME_HOODI)/reth-data/"reth.log*
-	rm -rf "$(RETH_HOME_HOODI)/node-data/data/"*
+	rm -rf "$(RETH_HOME_HOODI)/node-data/data/"* \
+		"$(RETH_HOME_HOODI)/node-data/node-data" \
+		"$(RETH_HOME_HOODI)/node-data/node.log"
 	mkdir -p "$(RETH_HOME_HOODI)/node-data/data"
 	@printf '{\n  "height": "0",\n  "round": 0,\n  "step": 0\n}\n' > "$(RETH_HOME_HOODI)/node-data/data/priv_validator_state.json"
 	@echo "Hoodi reth snapshot data cleaned."
@@ -450,7 +487,7 @@ define setup-snapshot-data
 		rm -rf "$(3)/geth-data/geth"; \
 		mv "$(3)/$(1)/geth" "$(3)/geth-data/" || { echo "Error: failed to move geth data."; exit 1; }; \
 		echo "Replacing node data in $(3)/node-data/data/..."; \
-		rm -rf "$(3)/node-data/data/"*; \
+		rm -rf "$(3)/node-data/data/"* "$(3)/node-data/node-data"; \
 		for item in "$(3)/$(1)/data/"*; do \
 			[ -e "$$item" ] || continue; \
 			mv "$$item" "$(3)/node-data/data/" || { echo "Error: failed to move $$item."; exit 1; }; \
@@ -463,8 +500,8 @@ endef
 
 # Helper: download, extract, and move a RETH snapshot into RETH_HOME. Reth snapshots
 # pack a different layout than geth: <snapshot>/reth-data/{db,static_files,rocksdb,morph}
-# plus <snapshot>/data/* for the node. Cleans existing node-data/data and stale
-# reth-data members before moving so migrating from geth or switching snapshots is safe.
+# plus <snapshot>/data/* for the node. Cleans existing node-data/data, node-data/node-data,
+# and stale reth-data members before moving so migrating from geth or switching snapshots is safe.
 # $(1) = snapshot name, $(2) = download URL base, $(3) = RETH_HOME, $(4) = network (mainnet|hoodi)
 define setup-snapshot-data-reth
 	@if [ -d "$(3)/reth-data/db" ]; then \
@@ -485,7 +522,7 @@ define setup-snapshot-data-reth
 		[ -f "$(3)/node-data/config/config.toml" ] || cp "../$(4)/node-data/config/config.toml" "$(3)/node-data/config/config.toml"; \
 		[ -f "$(3)/node-data/config/genesis.json" ] || cp "../$(4)/node-data/config/genesis.json" "$(3)/node-data/config/genesis.json"; \
 		echo "Replacing reth data in $(3)/reth-data/..."; \
-		rm -rf "$(3)/reth-data/historical-proofs"; \
+		rm -rf "$(3)/reth-data/historical-proofs" "$(3)/reth-data/reth.toml"; \
 		for item in "$(3)/$(1)/reth-data/"*; do \
 			[ -e "$$item" ] || continue; \
 			base=$$(basename "$$item"); \
@@ -493,7 +530,7 @@ define setup-snapshot-data-reth
 			mv "$$item" "$(3)/reth-data/" || { echo "Error: failed to move $$item."; exit 1; }; \
 		done; \
 		echo "Replacing node data in $(3)/node-data/data/..."; \
-		rm -rf "$(3)/node-data/data/"*; \
+		rm -rf "$(3)/node-data/data/"* "$(3)/node-data/node-data"; \
 		for item in "$(3)/$(1)/data/"*; do \
 			[ -e "$$item" ] || continue; \
 			mv "$$item" "$(3)/node-data/data/" || { echo "Error: failed to move $$item."; exit 1; }; \
@@ -510,7 +547,7 @@ endef
 quickstart-hoodi-node: generate-jwt-hoodi
 	@echo "=== Quickstart: Hoodi Node (Docker) ==="
 	$(call setup-snapshot-data,$(HOODI_SNAPSHOT_NAME),https://snapshot.morph.network/hoodi,$(MORPH_HOME_HOODI),hoodi)
-	$(COMPOSE) --env-file .env_hoodi up node
+	MORPH_UID=$$(id -u) MORPH_GID=$$(id -g) $(COMPOSE) --env-file .env_hoodi up
 
 quickstart-hoodi-node-binary: generate-jwt-hoodi build
 	@echo "=== Quickstart: Hoodi Node (Binary) ==="
@@ -520,7 +557,7 @@ quickstart-hoodi-node-binary: generate-jwt-hoodi build
 quickstart-mainnet-node: generate-jwt
 	@echo "=== Quickstart: Mainnet Node (Docker) ==="
 	$(call setup-snapshot-data,$(MAINNET_SNAPSHOT_NAME),https://snapshot.morph.network/mainnet,$(MORPH_HOME_MAINNET),mainnet)
-	$(COMPOSE) --env-file .env up node
+	MORPH_UID=$$(id -u) MORPH_GID=$$(id -g) $(COMPOSE) --env-file .env up
 
 quickstart-mainnet-node-binary: generate-jwt build
 	@echo "=== Quickstart: Mainnet Node (Binary) ==="
@@ -531,7 +568,7 @@ quickstart-mainnet-node-binary: generate-jwt build
 quickstart-hoodi-reth-node: generate-jwt-hoodi
 	@echo "=== Quickstart: Hoodi Node with reth (Docker) ==="
 	$(call setup-snapshot-data-reth,$(HOODI_RETH_SNAPSHOT_NAME),https://snapshot.morph.network/hoodi,$(RETH_HOME_HOODI),hoodi)
-	RETH_UID=$$(id -u) RETH_GID=$$(id -g) $(COMPOSE) -f docker-compose.reth.yml --env-file .env_hoodi up node
+	RETH_UID=$$(id -u) RETH_GID=$$(id -g) $(COMPOSE) -f docker-compose.reth.yml --env-file .env_hoodi up
 
 quickstart-hoodi-reth-node-binary: generate-jwt-hoodi build-reth-all
 	@echo "=== Quickstart: Hoodi Node with reth (Binary) ==="
@@ -541,7 +578,7 @@ quickstart-hoodi-reth-node-binary: generate-jwt-hoodi build-reth-all
 quickstart-mainnet-reth-node: generate-jwt
 	@echo "=== Quickstart: Mainnet Node with reth (Docker) ==="
 	$(call setup-snapshot-data-reth,$(MAINNET_RETH_SNAPSHOT_NAME),https://snapshot.morph.network/mainnet,$(RETH_HOME_MAINNET),mainnet)
-	RETH_UID=$$(id -u) RETH_GID=$$(id -g) $(COMPOSE) -f docker-compose.reth.yml --env-file .env up node
+	RETH_UID=$$(id -u) RETH_GID=$$(id -g) $(COMPOSE) -f docker-compose.reth.yml --env-file .env up
 
 quickstart-mainnet-reth-node-binary: generate-jwt build-reth-all
 	@echo "=== Quickstart: Mainnet Node with reth (Binary) ==="

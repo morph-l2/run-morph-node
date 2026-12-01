@@ -12,26 +12,68 @@ set -eu
 ENV_FILE=${1:-.env}
 OVERRIDE_ENV_FILE=${2:-}
 
-# Source environment (supports relative and absolute paths)
-source_env_file() {
-    case "$1" in
-        /*|./*|../*)
-            # shellcheck source=/dev/null
-            . "$1"
-            ;;
-        *)
-            # shellcheck source=/dev/null
-            . "./$1"
-            ;;
+# Load env files (supports relative and absolute paths).
+# Base env-file respects pre-existing caller environment variables (matching
+# `docker compose --env-file` precedence); an explicit override-env-file layers on top.
+load_env_file() {
+    file=$1
+    override=$2
+    case "${file}" in
+        /*|./*|../*) env_path="${file}" ;;
+        *)           env_path="./${file}" ;;
     esac
+    if [ ! -f "${env_path}" ]; then
+        echo "Error: env file not found: ${env_path}" >&2
+        exit 1
+    fi
+    if [ "${override}" = "1" ]; then
+        set -a
+        # shellcheck source=/dev/null
+        . "${env_path}"
+        set +a
+        return
+    fi
+    while IFS= read -r line || [ -n "${line}" ]; do
+        line=$(printf '%s' "${line}" | tr -d '\r')
+        trimmed=$(printf '%s' "${line}" | sed 's/^[[:space:]]*//')
+        case "${trimmed}" in
+            ""|\#*) continue ;;
+        esac
+        case "${trimmed}" in
+            *=*)
+                key=${trimmed%%=*}
+                val=${trimmed#*=}
+                case "${key}" in
+                    *[!A-Za-z0-9_]*|[0-9]*|"") continue ;;
+                esac
+                if eval "[ \"\${${key}+set}\" = set ]"; then
+                    continue
+                fi
+                case "${val}" in
+                    \'*\')
+                        val=${val#\'}
+                        val=${val%\'}
+                        eval "${key}=\${val}"
+                        ;;
+                    \"*\")
+                        eval "${key}=${val}"
+                        ;;
+                    *)
+                        set -f
+                        eval "${key}=\"${val}\""
+                        set +f
+                        ;;
+                esac
+                eval "export ${key}"
+                ;;
+        esac
+    done < "${env_path}"
 }
 
-set -a
-source_env_file "${ENV_FILE}"
+load_env_file "${ENV_FILE}" 0
 if [ -n "${OVERRIDE_ENV_FILE}" ]; then
-    source_env_file "${OVERRIDE_ENV_FILE}"
+    load_env_file "${OVERRIDE_ENV_FILE}" 1
 fi
-set +a
 
 RETH_BINARY=${RETH_BINARY:-./bin/morph-reth}
 NODE_BINARY=${NODE_BINARY:-./bin/morphnode}
@@ -69,6 +111,12 @@ fi
 # Ensure data and log directories exist
 mkdir -p "${RETH_HOME}/reth-data/logs"
 mkdir -p "${RETH_HOME}/node-data"
+
+case "${RETH_CHAIN:-mainnet}" in
+    mainnet) RETH_LOG_SUBDIR="2818/" ;;
+    hoodi)   RETH_LOG_SUBDIR="2910/" ;;
+    *)       RETH_LOG_SUBDIR="" ;;
+esac
 
 # Portable TCP readiness check (does not require netcat on minimal hosts)
 is_port_open() {
@@ -170,7 +218,7 @@ while [ "${elapsed}" -lt "${RETH_READY_TIMEOUT}" ]; do
         break
     fi
     if ! kill -0 "${RETH_PID}" 2>/dev/null; then
-        echo "Error: reth process exited unexpectedly." >&2
+        echo "Error: reth process exited unexpectedly. Check ${RETH_HOME}/reth-data/logs/${RETH_LOG_SUBDIR}reth.log." >&2
         rm -f .reth.pid
         exit 1
     fi
@@ -199,14 +247,43 @@ sh ./entrypoint-node.sh &
 NODE_PID=$!
 echo "${NODE_PID}" > .node.pid
 
+# Catch immediate startup errors (bad config, missing RPC, permission errors)
+sleep 2
+if ! kill -0 "${NODE_PID}" 2>/dev/null; then
+    echo "Error: morphnode exited immediately after startup. Check ${RETH_HOME}/node-data/node.log." >&2
+    cleanup 1
+fi
+
 echo ""
 echo "========================================="
 echo "  reth PID:      ${RETH_PID}"
 echo "  morphnode PID: ${NODE_PID}"
-echo "  reth logs:     ${RETH_HOME}/reth-data/logs/reth.log"
+echo "  reth logs:     ${RETH_HOME}/reth-data/logs/${RETH_LOG_SUBDIR}reth.log"
 echo "  node log:      ${RETH_HOME}/node-data/node.log"
 echo "========================================="
 echo "Press Ctrl+C to stop both processes."
 echo ""
 
-wait
+while kill -0 "${RETH_PID}" 2>/dev/null && kill -0 "${NODE_PID}" 2>/dev/null; do
+    sleep 2
+done
+
+# Give `make stop-binary` a moment to clear PID files during a deliberate shutdown
+sleep 1
+if ! kill -0 "${NODE_PID}" 2>/dev/null; then
+    if [ ! -f .node.pid ]; then
+        wait "${RETH_PID}" 2>/dev/null || true
+        exit 0
+    fi
+    echo "Error: morphnode (PID ${NODE_PID}) exited unexpectedly. Check ${RETH_HOME}/node-data/node.log." >&2
+    cleanup 1
+fi
+
+if ! kill -0 "${RETH_PID}" 2>/dev/null; then
+    if [ ! -f .reth.pid ]; then
+        wait "${NODE_PID}" 2>/dev/null || true
+        exit 0
+    fi
+    echo "Error: morph-reth (PID ${RETH_PID}) exited unexpectedly. Check ${RETH_HOME}/reth-data/logs/${RETH_LOG_SUBDIR}reth.log." >&2
+    cleanup 1
+fi
