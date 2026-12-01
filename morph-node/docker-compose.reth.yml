@@ -1,25 +1,49 @@
 services:
   reth:
-    container_name: morph-reth
+    container_name: ${RETH_CONTAINER_NAME:-morph-reth}
     image: ghcr.io/morph-l2/morph-reth:v1.5.0
+    # The published morph-reth image drops privileges to USER morph-reth (~UID 999),
+    # which cannot write to host bind mounts owned by the host user or root on Linux.
+    # Makefile passes RETH_UID=$(id -u) RETH_GID=$(id -g) so the container runs as the
+    # host user; direct `docker compose` falls back to 0:0 (matching docker-compose.yml).
+    user: "${RETH_UID:-0}:${RETH_GID:-0}"
     restart: unless-stopped
     # give the process time to shut down cleanly on docker stop before it is SIGKILLed (default 10s)
     stop_grace_period: 2m
+    # MDBX + RocksDB + static_files + P2P easily exceed the legacy 1024 FD soft limit
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    # Pure bash TCP probe (ubuntu:24.04 runtime image has no curl/wget/nc)
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8551'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     ports:
-      - "8545:8545"
-      - "8546:8546"
+      - "${RETH_RPC_PORT:-8545}:8545"
+      - "${RETH_WS_PORT:-8546}:8546"
       - "8551"
-      - "6060"
-      - "30303"
+      - "${RETH_METRICS_PORT:-6060}:6060"
+      - "${RETH_P2P_PORT:-30303}:30303"
     volumes:
       - "${RETH_HOME}/reth-data:/db"
-      - "${JWT_SECRET_FILE}:/jwt-secret.txt"
-      - "${RETH_ENTRYPOINT_FILE}:/entrypoint.sh"
+      - "${JWT_SECRET_FILE}:/jwt-secret.txt:ro"
+      - "${RETH_ENTRYPOINT_FILE}:/entrypoint.sh:ro"
     environment:
       # Chain spec: "mainnet" or "hoodi".
       - RETH_CHAIN=${RETH_CHAIN}
       - RETH_DATADIR=/db
-      - LOG_DIR=/db
+      - LOG_DIR=/db/logs
+      - RETH_LOG_FILTER=${RETH_LOG_FILTER:-info}
+      - RETH_HTTP_API=${RETH_HTTP_API:-web3,debug,eth,txpool,net,trace}
+      - RETH_WS_API=${RETH_WS_API:-web3,debug,eth,txpool,net,trace}
+      - RETH_PROOFS_HISTORY=${RETH_PROOFS_HISTORY:-false}
+      - RETH_PROOFS_WINDOW=${RETH_PROOFS_WINDOW:-}
+      - RETH_PROOF_PERMITS=${RETH_PROOF_PERMITS:-}
+      - RETH_EXTRA_FLAGS=${RETH_EXTRA_FLAGS:-}
       # static-nodes.json lives inside the reth-data volume (mounted at /db) and is
       # parsed into --trusted-peers by the entrypoint. If absent, --trusted-peers is
       # omitted rather than failing.
@@ -34,7 +58,7 @@ services:
   # DERIVATION_VERIFY_MODE=layer1 (in .env/.env_hoodi) for the former validator
   # behavior. L1_BEACON_CHAIN_RPC is required in both modes.
   node:
-    container_name: morph-node
+    container_name: ${RETH_NODE_CONTAINER_NAME:-morph-node}
     depends_on:
       reth:
         condition: service_started
@@ -48,8 +72,9 @@ services:
       - "26658"
       - "26660"
     environment:
-      - MORPH_NODE_L2_ETH_RPC=http://morph-reth:8545
-      - MORPH_NODE_L2_ENGINE_RPC=http://morph-reth:8551
+      # Use the compose service name `reth` so DNS works even when RETH_CONTAINER_NAME is overridden.
+      - MORPH_NODE_L2_ETH_RPC=http://reth:8545
+      - MORPH_NODE_L2_ENGINE_RPC=http://reth:8551
       - MORPH_NODE_L2_ENGINE_AUTH=/jwt-secret.txt
       - MORPH_NODE_L1_ETH_RPC=${L1_ETH_RPC}
       - MORPH_NODE_L1_ETH_BEACON_RPC=${L1_BEACON_CHAIN_RPC}
@@ -65,8 +90,8 @@ services:
       - NODE_EXTRA_FLAGS=${NODE_EXTRA_FLAGS:-}
     volumes:
       - "${RETH_HOME}/node-data:/db"
-      - "${JWT_SECRET_FILE}:/jwt-secret.txt"
-      - "./entrypoint-node.sh:/entrypoint-node.sh"
+      - "${JWT_SECRET_FILE}:/jwt-secret.txt:ro"
+      - "./entrypoint-node.sh:/entrypoint-node.sh:ro"
     entrypoint:
       - "/bin/sh"
       - "/entrypoint-node.sh"

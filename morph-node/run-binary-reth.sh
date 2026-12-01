@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Usage: run-binary-reth.sh <env-file> [override-env-file]
 #   env-file: .env | .env_hoodi
@@ -6,90 +7,180 @@
 #
 # Binary-mode launcher for the reth execution client + morphnode. Mirrors
 # run-binary.sh but starts morph-reth instead of geth. Reth uses a separate
-# snapshot and data dir (${RETH_HOME}/reth-data); node-data is shared.
+# snapshot and data dir (${RETH_HOME}/reth-data); node-data is shared by default.
 
 ENV_FILE=${1:-.env}
 OVERRIDE_ENV_FILE=${2:-}
 
-# Source environment
+# Source environment (supports relative and absolute paths)
+source_env_file() {
+    case "$1" in
+        /*|./*|../*)
+            # shellcheck source=/dev/null
+            . "$1"
+            ;;
+        *)
+            # shellcheck source=/dev/null
+            . "./$1"
+            ;;
+    esac
+}
+
 set -a
-. ./${ENV_FILE}
+source_env_file "${ENV_FILE}"
 if [ -n "${OVERRIDE_ENV_FILE}" ]; then
-    . ./${OVERRIDE_ENV_FILE}
+    source_env_file "${OVERRIDE_ENV_FILE}"
 fi
 set +a
 
 RETH_BINARY=${RETH_BINARY:-./bin/morph-reth}
 NODE_BINARY=${NODE_BINARY:-./bin/morphnode}
+RETH_READY_TIMEOUT=${RETH_READY_TIMEOUT:-120}
 
 # Check binaries
-if [ ! -f "${RETH_BINARY}" ]; then
-    echo "Error: morph-reth binary not found at ${RETH_BINARY}"
-    echo "Please build it (make build-reth) or place it in the bin/ directory."
+if [ ! -x "${RETH_BINARY}" ]; then
+    echo "Error: morph-reth binary not found or not executable at ${RETH_BINARY}" >&2
+    echo "Run 'make download-reth-binary' (Linux) or 'make build-reth' to obtain it." >&2
     exit 1
 fi
 
-if [ ! -f "${NODE_BINARY}" ]; then
-    echo "Error: morphnode binary not found at ${NODE_BINARY}"
-    echo "Please download and place it in the bin/ directory."
+if [ ! -x "${NODE_BINARY}" ]; then
+    echo "Error: morphnode binary not found or not executable at ${NODE_BINARY}" >&2
+    echo "Run 'make build-morphnode' or place the binary in ./bin/." >&2
     exit 1
 fi
 
-# Ensure data directories exist
-mkdir -p "${RETH_HOME}/reth-data"
+# Validate required node settings early
+if [ -z "${L1_ETH_RPC:-}" ]; then
+    echo "Error: L1_ETH_RPC is empty in ${ENV_FILE}. Set a valid L1 execution RPC URL." >&2
+    exit 1
+fi
+
+if [ -z "${L1_BEACON_CHAIN_RPC:-}" ]; then
+    echo "Error: L1_BEACON_CHAIN_RPC is empty in ${ENV_FILE}. Set a valid L1 Beacon REST API URL." >&2
+    exit 1
+fi
+
+if [ -z "${RETH_DERIVATION_START_HEIGHT:-}" ] || [ -z "${RETH_L1_MSG_START_HEIGHT:-}" ] || [ -z "${RETH_L2_BASE_HEIGHT:-}" ]; then
+    echo "Error: RETH_DERIVATION_START_HEIGHT, RETH_L1_MSG_START_HEIGHT, and RETH_L2_BASE_HEIGHT must be set in ${ENV_FILE}." >&2
+    exit 1
+fi
+
+# Ensure data and log directories exist
+mkdir -p "${RETH_HOME}/reth-data/logs"
 mkdir -p "${RETH_HOME}/node-data"
 
-# Cleanup on exit
-cleanup() {
-    echo ""
-    echo "Stopping..."
-    [ -n "${RETH_PID:-}" ] && kill ${RETH_PID} 2>/dev/null
-    [ -n "${NODE_PID:-}" ] && kill ${NODE_PID} 2>/dev/null
-    rm -f .reth.pid .node.pid
-    exit
+# Portable TCP readiness check (does not require netcat on minimal hosts)
+is_port_open() {
+    port=$1
+    if command -v nc >/dev/null 2>&1; then
+        nc -z localhost "${port}" 2>/dev/null
+        return $?
+    elif command -v bash >/dev/null 2>&1; then
+        bash -c "exec 3<>/dev/tcp/127.0.0.1/${port}" 2>/dev/null
+        return $?
+    elif command -v curl >/dev/null 2>&1; then
+        curl -s --connect-timeout 1 "http://127.0.0.1:${port}" >/dev/null 2>&1
+        rc=$?
+        # HTTP 401/403/405 still returns 0; exit code 7 means connection refused
+        [ "${rc}" -ne 7 ] && [ "${rc}" -ne 28 ]
+        return $?
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -c "import socket, sys; s = socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1); s.close()" "${port}" 2>/dev/null
+        return $?
+    else
+        echo "Error: none of nc, bash, curl, or python3 is available to probe port ${port}." >&2
+        return 1
+    fi
 }
-trap cleanup INT TERM
+
+wait_for_pid_exit() {
+    pid=$1
+    timeout=$2
+    elapsed=0
+    while kill -0 "${pid}" 2>/dev/null; do
+        if [ "${elapsed}" -ge "${timeout}" ]; then
+            echo "Warning: PID ${pid} did not exit within ${timeout}s." >&2
+            return 1
+        fi
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
+    return 0
+}
+
+CLEANED_UP=0
+# Graceful shutdown: stop morphnode first so Engine API calls cease, then stop
+# morph-reth and wait for MDBX/static files to flush cleanly.
+cleanup() {
+    exit_code=${1:-0}
+    if [ "${CLEANED_UP}" -eq 1 ]; then
+        return
+    fi
+    CLEANED_UP=1
+    echo ""
+    echo "Stopping morphnode and morph-reth gracefully..."
+    if [ -n "${NODE_PID:-}" ] && kill -0 "${NODE_PID}" 2>/dev/null; then
+        kill -TERM "${NODE_PID}" 2>/dev/null || true
+        wait_for_pid_exit "${NODE_PID}" 60 || true
+    fi
+    if [ -n "${RETH_PID:-}" ] && kill -0 "${RETH_PID}" 2>/dev/null; then
+        kill -TERM "${RETH_PID}" 2>/dev/null || true
+        wait_for_pid_exit "${RETH_PID}" 120 || true
+    fi
+    rm -f .reth.pid .node.pid
+    exit "${exit_code}"
+}
+trap 'cleanup 0' INT TERM
 
 # Validate entrypoint file
 case "${RETH_ENTRYPOINT_FILE}" in
     ./entrypoint-reth.sh) ;;
     *)
-        echo "Error: invalid RETH_ENTRYPOINT_FILE: ${RETH_ENTRYPOINT_FILE}"
+        echo "Error: invalid RETH_ENTRYPOINT_FILE: ${RETH_ENTRYPOINT_FILE}" >&2
         exit 1
         ;;
 esac
 
 # Start reth
 echo "Starting morph-reth..."
-RETH_BINARY=${RETH_BINARY} \
-RETH_DATADIR=${RETH_HOME}/reth-data \
-LOG_DIR=${RETH_HOME}/reth-data \
-JWT_SECRET_PATH=${JWT_SECRET_FILE} \
-RETH_CHAIN=${RETH_CHAIN} \
-STATIC_NODES_FILE=${RETH_HOME}/reth-data/static-nodes.json \
-sh ${RETH_ENTRYPOINT_FILE} &
+RETH_BINARY="${RETH_BINARY}" \
+RETH_DATADIR="${RETH_HOME}/reth-data" \
+LOG_DIR="${RETH_HOME}/reth-data/logs" \
+RETH_LOG_FILTER="${RETH_LOG_FILTER:-info}" \
+RETH_HTTP_API="${RETH_HTTP_API:-web3,debug,eth,txpool,net,trace}" \
+RETH_WS_API="${RETH_WS_API:-web3,debug,eth,txpool,net,trace}" \
+RETH_PROOFS_HISTORY="${RETH_PROOFS_HISTORY:-false}" \
+RETH_PROOFS_WINDOW="${RETH_PROOFS_WINDOW:-}" \
+RETH_PROOF_PERMITS="${RETH_PROOF_PERMITS:-}" \
+RETH_EXTRA_FLAGS="${RETH_EXTRA_FLAGS:-}" \
+JWT_SECRET_PATH="${JWT_SECRET_FILE}" \
+RETH_CHAIN="${RETH_CHAIN}" \
+STATIC_NODES_FILE="${RETH_HOME}/reth-data/static-nodes.json" \
+sh "${RETH_ENTRYPOINT_FILE}" &
 RETH_PID=$!
 echo "${RETH_PID}" > .reth.pid
 
 # Wait for reth engine RPC (port 8551)
-echo "Waiting for reth to be ready..."
-for i in $(seq 1 30); do
-    if nc -z localhost 8551 2>/dev/null; then
+echo "Waiting for reth engine RPC (port 8551, timeout ${RETH_READY_TIMEOUT}s)..."
+elapsed=0
+while [ "${elapsed}" -lt "${RETH_READY_TIMEOUT}" ]; do
+    if is_port_open 8551; then
         echo "Reth is ready."
         break
     fi
-    if ! kill -0 ${RETH_PID} 2>/dev/null; then
-        echo "Error: reth process exited unexpectedly."
+    if ! kill -0 "${RETH_PID}" 2>/dev/null; then
+        echo "Error: reth process exited unexpectedly." >&2
         rm -f .reth.pid
         exit 1
     fi
     sleep 1
+    elapsed=$((elapsed + 1))
 done
 
-if ! nc -z localhost 8551 2>/dev/null; then
-    echo "Error: reth did not become ready within 30 seconds."
-    cleanup
-    exit 1
+if ! is_port_open 8551; then
+    echo "Error: reth did not become ready within ${RETH_READY_TIMEOUT} seconds." >&2
+    cleanup 1
 fi
 
 # Start morphnode.
@@ -97,12 +188,12 @@ fi
 # prefers MORPH_NODE_* over the shared DERIVATION_*/L1_MSG_*/L2_BASE_* vars, so pass the
 # reth heights explicitly as MORPH_NODE_* to override the (geth) shared values.
 echo "Starting morphnode..."
-NODE_BINARY=${NODE_BINARY} \
-NODE_HOME=${RETH_HOME}/node-data \
-JWT_SECRET_PATH=${JWT_SECRET_FILE} \
-MORPH_NODE_DERIVATION_START_HEIGHT=${RETH_DERIVATION_START_HEIGHT} \
-MORPH_NODE_DERIVATION_BASE_HEIGHT=${RETH_L2_BASE_HEIGHT} \
-MORPH_NODE_SYNC_START_HEIGHT=${RETH_L1_MSG_START_HEIGHT} \
+NODE_BINARY="${NODE_BINARY}" \
+NODE_HOME="${RETH_HOME}/node-data" \
+JWT_SECRET_PATH="${JWT_SECRET_FILE}" \
+MORPH_NODE_DERIVATION_START_HEIGHT="${RETH_DERIVATION_START_HEIGHT}" \
+MORPH_NODE_DERIVATION_BASE_HEIGHT="${RETH_L2_BASE_HEIGHT}" \
+MORPH_NODE_SYNC_START_HEIGHT="${RETH_L1_MSG_START_HEIGHT}" \
 NODE_EXTRA_FLAGS="${NODE_EXTRA_FLAGS:-}" \
 sh ./entrypoint-node.sh &
 NODE_PID=$!
@@ -112,7 +203,7 @@ echo ""
 echo "========================================="
 echo "  reth PID:      ${RETH_PID}"
 echo "  morphnode PID: ${NODE_PID}"
-echo "  reth log:      ${RETH_HOME}/reth-data/reth.log"
+echo "  reth logs:     ${RETH_HOME}/reth-data/logs/reth.log"
 echo "  node log:      ${RETH_HOME}/node-data/node.log"
 echo "========================================="
 echo "Press Ctrl+C to stop both processes."

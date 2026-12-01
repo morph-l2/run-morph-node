@@ -4,3 +4,6 @@
 [submodule "morph"]
 	path = morph
 	url = https://github.com/morph-l2/morph.git
+[submodule "morph-reth"]
+	path = morph-reth
+	url = https://github.com/morph-l2/morph-reth.git

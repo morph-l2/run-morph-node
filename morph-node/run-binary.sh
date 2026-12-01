@@ -13,9 +13,11 @@ OVERRIDE_ENV_FILE=${2:-}
 
 # Source environment
 set -a
-. ./${ENV_FILE}
+# shellcheck source=/dev/null
+. "./${ENV_FILE}"
 if [ -n "${OVERRIDE_ENV_FILE}" ]; then
-    . ./${OVERRIDE_ENV_FILE}
+    # shellcheck source=/dev/null
+    . "./${OVERRIDE_ENV_FILE}"
 fi
 set +a
 
@@ -71,7 +73,7 @@ echo "${GETH_PID}" > .geth.pid
 
 # Wait for geth engine RPC (port 8551)
 echo "Waiting for geth to be ready..."
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if nc -z localhost 8551 2>/dev/null; then
         echo "Geth is ready."
         break
