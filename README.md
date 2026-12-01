@@ -209,6 +209,8 @@
 
   Set `RETH_PROOFS_HISTORY=true` (and optionally `RETH_PROOFS_WINDOW`, `RETH_PROOF_PERMITS`) in `.env` / `.env_hoodi` **only on a restored post-Jade paired snapshot** (never an empty DB). `entrypoint-reth.sh` verifies `${RETH_DATADIR}/db` exists, idempotently runs `morph-reth proofs init`, and launches `morph-reth node --proofs-history`.
 
+  On first start, `proofs init` copies the full state at the current tip into `reth-data/historical-proofs`; on mainnet this can take a long time (progress and ETA are logged as `Processed entries`). The engine RPC only opens after it finishes, so binary mode (`run-binary-reth.sh`) waits without a timeout when `RETH_PROOFS_HISTORY=true` (set `RETH_READY_TIMEOUT=<seconds>` to bound it), and in Docker the healthcheck reports `unhealthy` until then (the container is not restarted). Init is resumable: stopping during init (Ctrl+C, `make stop-binary`, `docker stop`) interrupts it cleanly and the next start continues from the last committed batch, as long as the chain tip has not moved in between. If the node was run without `RETH_PROOFS_HISTORY` after an interrupted init, delete `reth-data/historical-proofs` before enabling it again.
+
 ### Running with `go-ethereum` (`geth`)
 
 - **Docker Compose**:

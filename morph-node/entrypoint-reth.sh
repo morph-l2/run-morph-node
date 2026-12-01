@@ -41,16 +41,47 @@ mkdir -p "${LOG_DIR}"
 # Optional historical proofs initialization (idempotent). Mainnet and Hoodi
 # genesis blocks predate the Jade (ZK-trie -> MPT) fork, so proof history must
 # only be anchored on a restored post-Jade paired snapshot, never an empty DB.
+#
+# The first `proofs init` copies the full state at the current tip into the proof
+# DB and can take a long time on mainnet (progress/ETA logged as "Processed
+# entries"). It commits in batches, resumes after an interruption as long as the
+# chain tip has not moved, and exits promptly on SIGTERM/SIGINT. Run it in the
+# background and forward stop signals: as PID 1 in Docker this shell would
+# otherwise ignore SIGTERM until SIGKILL, and in binary mode a stop signal would
+# kill only this shell and leave the init process running as an orphan.
 if [ "${RETH_PROOFS_HISTORY}" = "true" ]; then
     if [ ! -d "${RETH_DATADIR}/db" ]; then
         echo "Error: RETH_PROOFS_HISTORY=true requires an existing post-Jade DB at ${RETH_DATADIR}/db." >&2
         echo "Restore a paired reth snapshot before enabling historical proofs." >&2
         exit 1
     fi
+    INIT_PID=""
+    STOP_SIGNAL=""
+    trap 'STOP_SIGNAL=TERM; [ -z "${INIT_PID}" ] || kill -TERM "${INIT_PID}" 2>/dev/null || true' TERM
+    trap 'STOP_SIGNAL=INT; [ -z "${INIT_PID}" ] || kill -INT "${INIT_PID}" 2>/dev/null || true' INT
+    echo "Running morph-reth proofs init (no-op if already initialized)..."
     "${RETH_BIN}" proofs init \
         --chain "${RETH_CHAIN}" \
         --datadir "${RETH_DATADIR}" \
-        --log.file.directory "${LOG_DIR}"
+        --log.file.directory "${LOG_DIR}" &
+    INIT_PID=$!
+    # Forward a stop signal that arrived before INIT_PID was known.
+    [ -z "${STOP_SIGNAL}" ] || kill -"${STOP_SIGNAL}" "${INIT_PID}" 2>/dev/null || true
+    INIT_RC=0
+    while kill -0 "${INIT_PID}" 2>/dev/null; do
+        # wait returns early (>128) when a trapped signal arrives; keep waiting for init to exit.
+        wait "${INIT_PID}" && INIT_RC=0 || INIT_RC=$?
+    done
+    trap - TERM INT
+    if [ -n "${STOP_SIGNAL}" ]; then
+        echo "morph-reth proofs init interrupted by SIG${STOP_SIGNAL}; it resumes on the next start." >&2
+        if [ "${STOP_SIGNAL}" = "INT" ]; then exit 130; fi
+        exit 143
+    fi
+    if [ "${INIT_RC}" -ne 0 ]; then
+        echo "Error: morph-reth proofs init failed (exit ${INIT_RC})." >&2
+        exit "${INIT_RC}"
+    fi
 fi
 
 # Parse static-nodes.json (a JSON array of "enode://..." strings) into a single

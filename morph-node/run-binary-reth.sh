@@ -77,7 +77,21 @@ fi
 
 RETH_BINARY=${RETH_BINARY:-./bin/morph-reth}
 NODE_BINARY=${NODE_BINARY:-./bin/morphnode}
-RETH_READY_TIMEOUT=${RETH_READY_TIMEOUT:-120}
+# Seconds to wait for the engine RPC (port 8551); 0 waits indefinitely. A crashed
+# process is detected within a second either way. With RETH_PROOFS_HISTORY=true the
+# first start runs `morph-reth proofs init` before the port opens, which can take far
+# longer than a normal startup on mainnet, so the default there is no limit.
+if [ "${RETH_PROOFS_HISTORY:-false}" = "true" ]; then
+    RETH_READY_TIMEOUT=${RETH_READY_TIMEOUT:-0}
+else
+    RETH_READY_TIMEOUT=${RETH_READY_TIMEOUT:-120}
+fi
+case "${RETH_READY_TIMEOUT}" in
+    ''|*[!0-9]*)
+        echo "Error: RETH_READY_TIMEOUT must be a non-negative integer (got '${RETH_READY_TIMEOUT}')." >&2
+        exit 1
+        ;;
+esac
 
 # Check binaries
 if [ ! -x "${RETH_BINARY}" ]; then
@@ -210,9 +224,16 @@ RETH_PID=$!
 echo "${RETH_PID}" > .reth.pid
 
 # Wait for reth engine RPC (port 8551)
-echo "Waiting for reth engine RPC (port 8551, timeout ${RETH_READY_TIMEOUT}s)..."
+if [ "${RETH_READY_TIMEOUT}" -gt 0 ]; then
+    echo "Waiting for reth engine RPC (port 8551, timeout ${RETH_READY_TIMEOUT}s)..."
+else
+    echo "Waiting for reth engine RPC (port 8551, no timeout)..."
+fi
+if [ "${RETH_PROOFS_HISTORY:-false}" = "true" ]; then
+    echo "RETH_PROOFS_HISTORY=true: 'morph-reth proofs init' runs before the port opens and can take a long time on first start (progress is logged as 'Processed entries')."
+fi
 elapsed=0
-while [ "${elapsed}" -lt "${RETH_READY_TIMEOUT}" ]; do
+while [ "${RETH_READY_TIMEOUT}" -eq 0 ] || [ "${elapsed}" -lt "${RETH_READY_TIMEOUT}" ]; do
     if is_port_open 8551; then
         echo "Reth is ready."
         break
@@ -224,6 +245,9 @@ while [ "${elapsed}" -lt "${RETH_READY_TIMEOUT}" ]; do
     fi
     sleep 1
     elapsed=$((elapsed + 1))
+    if [ $((elapsed % 60)) -eq 0 ]; then
+        echo "Still waiting for reth engine RPC (${elapsed}s elapsed)..."
+    fi
 done
 
 if ! is_port_open 8551; then
