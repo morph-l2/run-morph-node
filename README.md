@@ -6,7 +6,7 @@
 
 - **Dockerized & Binary Deployment**: Run Morph nodes via Docker Compose or standalone host binaries.
 - **Network Support**: Provides configurations for both Mainnet and Hoodi testnet environments.
-- **Execution Client Choice**: Run the execution layer with **reth** (`morph-reth`, progressively replacing `go-ethereum`) or **geth** (`go-ethereum`).
+- **Execution Client**: **reth** (`morph-reth`) is the execution client going forward and will become the only client; **geth** (`go-ethereum`) is being phased out.
 - **Snapshot Synchronization**: Supports resumable snapshot downloads with automatic SHA-256 verification.
 
 ## Prerequisites
@@ -213,6 +213,8 @@
 
 ### Running with `go-ethereum` (`geth`)
 
+> **Deprecation notice:** `geth` is being phased out. `morph-reth` will become the only execution client, so plan a migration following [Migrating from `geth` to `morph-reth`](#migrating-from-geth-to-morph-reth).
+
 - **Docker Compose**:
 
   ```bash
@@ -303,7 +305,7 @@ The available snapshots, with their download links and heights, are listed on th
 - **Mainnet:** https://snapshot.morph.network/mainnet/index.html
 - **Hoodi testnet:** https://snapshot.morph.network/hoodi/index.html
 
-Reth is currently in an internal testing phase and is not yet recommended for production use.
+**reth** will become the only execution client used going forward; **geth** is being phased out and will be removed in a future release.
 
 Ensure the snapshot name and heights in `.env`/`.env_hoodi` match the selected snapshot: `DERIVATION_START_HEIGHT`, `L1_MSG_START_HEIGHT`, and `L2_BASE_HEIGHT` must match the chosen snapshot. The **Copy .env** button on each page copies the values for a snapshot.
 
