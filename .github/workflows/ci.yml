@@ -94,15 +94,15 @@ jobs:
           )
           print(f"Versions aligned: node={node_geth.group(1)}, morph-reth=v{reth_img.group(1)}.")
 
-          # 3. Parse README snapshot tables and verify .env / .env_hoodi defaults match
-          table_rows = {}
-          row_re = re.compile(
-              r"^\|\s*\[([^\]]+)\]\(([^)]+)\)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|$",
-              re.M,
-          )
-          for name, url, deriv, l1msg, l2base in row_re.findall(readme):
-              net = "mainnet" if "/mainnet/" in url else "hoodi"
-              table_rows[(net, name)] = (deriv, l1msg, l2base)
+          # 3. Verify README links the published snapshot pages and that .env /
+          #    .env_hoodi snapshot settings are complete. The snapshot pages are the
+          #    source of truth for snapshot names and heights, so README no longer
+          #    carries a table to cross-check against.
+          for url in (
+              "https://snapshot.morph.network/mainnet/index.html",
+              "https://snapshot.morph.network/hoodi/index.html",
+          ):
+              assert url in readme, f"README.md does not link {url}"
 
           def parse_env(path: pathlib.Path) -> dict[str, str]:
               env = {}
@@ -118,21 +118,30 @@ jobs:
           env_hoodi = parse_env(root / "morph-node/.env_hoodi")
 
           checks = [
-              ("mainnet", env_mainnet["MAINNET_SNAPSHOT_NAME"],
-               (env_mainnet["DERIVATION_START_HEIGHT"], env_mainnet["L1_MSG_START_HEIGHT"], env_mainnet["L2_BASE_HEIGHT"])),
-              ("mainnet", env_mainnet["MAINNET_RETH_SNAPSHOT_NAME"],
-               (env_mainnet["RETH_DERIVATION_START_HEIGHT"], env_mainnet["RETH_L1_MSG_START_HEIGHT"], env_mainnet["RETH_L2_BASE_HEIGHT"])),
-              ("hoodi", env_hoodi["HOODI_SNAPSHOT_NAME"],
-               (env_hoodi["DERIVATION_START_HEIGHT"], env_hoodi["L1_MSG_START_HEIGHT"], env_hoodi["L2_BASE_HEIGHT"])),
-              ("hoodi", env_hoodi["HOODI_RETH_SNAPSHOT_NAME"],
-               (env_hoodi["RETH_DERIVATION_START_HEIGHT"], env_hoodi["RETH_L1_MSG_START_HEIGHT"], env_hoodi["RETH_L2_BASE_HEIGHT"])),
+              ("mainnet", "geth", env_mainnet, "MAINNET_SNAPSHOT_NAME",
+               ("DERIVATION_START_HEIGHT", "L1_MSG_START_HEIGHT", "L2_BASE_HEIGHT")),
+              ("mainnet", "reth", env_mainnet, "MAINNET_RETH_SNAPSHOT_NAME",
+               ("RETH_DERIVATION_START_HEIGHT", "RETH_L1_MSG_START_HEIGHT", "RETH_L2_BASE_HEIGHT")),
+              ("hoodi", "geth", env_hoodi, "HOODI_SNAPSHOT_NAME",
+               ("DERIVATION_START_HEIGHT", "L1_MSG_START_HEIGHT", "L2_BASE_HEIGHT")),
+              ("hoodi", "reth", env_hoodi, "HOODI_RETH_SNAPSHOT_NAME",
+               ("RETH_DERIVATION_START_HEIGHT", "RETH_L1_MSG_START_HEIGHT", "RETH_L2_BASE_HEIGHT")),
           ]
-          for net, snap, heights in checks:
-              assert (net, snap) in table_rows, f"{net} snapshot {snap} from env file is not listed in README.md"
-              assert table_rows[(net, snap)] == heights, (
-                  f"Height mismatch for {net}/{snap}: env={heights} vs README={table_rows[(net, snap)]}"
+          snapshots = {}
+          for net, kind, env, snap_key, height_keys in checks:
+              assert env.get(snap_key), f"Missing {snap_key} in {net} env file"
+              heights = []
+              for key in height_keys:
+                  assert env.get(key, "").isdigit(), (
+                      f"Missing or non-numeric {key} in {net} env file"
+                  )
+                  heights.append(env[key])
+              snapshots[(net, kind)] = (env[snap_key], tuple(heights))
+          for net in ("mainnet", "hoodi"):
+              assert snapshots[(net, "geth")] != snapshots[(net, "reth")], (
+                  f"{net} geth and reth must use different snapshots/heights"
               )
-          print("All .env / .env_hoodi default snapshots and heights match README.md.")
+          print("Validated README snapshot links and .env / .env_hoodi snapshot settings.")
 
           # 4. Verify data.zip archives are clean and up to date with tracked files
           for net in ("mainnet", "hoodi"):
