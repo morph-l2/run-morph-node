@@ -68,7 +68,7 @@
      make download-and-decompress-hoodi-snapshot
      ```
 
-   - **Reth snapshot layout** (`*-reth-*` rows in the snapshot table): its tarball contains a `reth-data/` tree plus `data/` for `morph-node`. `static-nodes.json` is already tracked in `mainnet/reth-data/` and `hoodi/reth-data/` and parsed into `--trusted-peers`. When placing manually (first `set -a; source .env; set +a` or `.env_hoodi`), clear any previous `node-data/data/` and `node-data/node-data/` contents first so `mv` does not collide with stale directories and `morphnode` starts from the snapshot's L1 heights:
+   - **Reth snapshot layout** (`*-reth-*` snapshots on the snapshot pages): its tarball contains a `reth-data/` tree plus `data/` for `morph-node`. `static-nodes.json` is already tracked in `mainnet/reth-data/` and `hoodi/reth-data/` and parsed into `--trusted-peers`. When placing manually (first `set -a; source .env; set +a` or `.env_hoodi`), clear any previous `node-data/data/` and `node-data/node-data/` contents first so `mv` does not collide with stale directories and `morphnode` starts from the snapshot's L1 heights:
 
      ```bash
      rm -rf ${RETH_HOME}/reth-data/db ${RETH_HOME}/reth-data/static_files \
@@ -132,7 +132,7 @@
 
 ### Running with `morph-reth`
 
-`morph-reth` uses a **separate execution-client data directory** (`${RETH_HOME}/reth-data`) and a **different snapshot** than `geth` (the `*-reth-*` rows in the [Snapshot Information](#snapshot-information) table). The `morph-node` consensus/derivation layer is identical, but its `node-data/data` MUST come from the same paired snapshot as `reth-data`.
+`morph-reth` uses a **separate execution-client data directory** (`${RETH_HOME}/reth-data`) and a **different snapshot** than `geth` (the `*-reth-*` snapshots listed under [Snapshot Information](#snapshot-information)). The `morph-node` consensus/derivation layer is identical, but its `node-data/data` MUST come from the same paired snapshot as `reth-data`.
 
 - **Docker Compose**:
 
@@ -298,39 +298,25 @@ Two ways to enable `layer1` mode:
 
 ## Snapshot Information
 
-The table below provides the node snapshot data and corresponding download URLs. Ensure the snapshot name and heights in `.env`/`.env_hoodi` match the selected snapshot.
+The available snapshots, with their download links and heights, are listed on these pages:
 
-> **geth vs reth snapshots:** rows whose name contains `reth` (e.g. `snapshot-archive-reth-*`) are for the **reth** execution client and must be used with the `*-reth-*` make targets; the other rows are **geth** snapshots. The two are not interchangeable. Set `MAINNET_SNAPSHOT_NAME`/`HOODI_SNAPSHOT_NAME` for geth and `MAINNET_RETH_SNAPSHOT_NAME`/`HOODI_RETH_SNAPSHOT_NAME` for reth in the env files.
+- **Mainnet:** https://snapshot.morph.network/mainnet/index.html
+- **Hoodi testnet:** https://snapshot.morph.network/hoodi/index.html
+
+Reth is currently in an internal testing phase and is not yet recommended for production use.
+
+Ensure the snapshot name and heights in `.env`/`.env_hoodi` match the selected snapshot: `DERIVATION_START_HEIGHT`, `L1_MSG_START_HEIGHT`, and `L2_BASE_HEIGHT` must match the chosen snapshot. The **Copy .env** button on each page copies the values for a snapshot.
+
+> **geth vs reth snapshots:** snapshots whose name contains `reth` (e.g. `snapshot-archive-reth-*`)
+> are for the **reth** execution client and must be used with the `*-reth-*` make targets;
+> the other snapshots are **geth** snapshots. The two are not interchangeable. Set
+> `MAINNET_SNAPSHOT_NAME`/`HOODI_SNAPSHOT_NAME` for geth and
+> `MAINNET_RETH_SNAPSHOT_NAME`/`HOODI_RETH_SNAPSHOT_NAME` for reth in the env files.
 >
-> Because the two clients use different snapshots, the height variables are also split: the geth path uses `DERIVATION_START_HEIGHT`/`L1_MSG_START_HEIGHT`/`L2_BASE_HEIGHT`, and the reth path uses `RETH_DERIVATION_START_HEIGHT`/`RETH_L1_MSG_START_HEIGHT`/`RETH_L2_BASE_HEIGHT`. Ensure each set matches the height row of its selected snapshot.
-
-**For mainnet**:
-
-| Snapshot Name                                                                         | Derivation Start Height | L1 Msg Start Height | L2 Base Height |
-|:--------------------------------------------------------------------------------------|:------------------------|:--------------------|:---------------|
-| [snapshot-archive-20261117-1](https://snapshot.morph.network/mainnet/snapshot-archive-20261117-1.tar.gz) | 26430867 | 26425693 | 29942294 |
-| [snapshot-20261117-1](https://snapshot.morph.network/mainnet/snapshot-20261117-1.tar.gz) | 26430867 | 26425693 | 29942295 |
-| [snapshot-archive-reth-20261117-1](https://snapshot.morph.network/mainnet/snapshot-archive-reth-20261117-1.tar.gz) | 26430867 | 26425693 | 29942295 |
-| [snapshot-archive-20261102-1](https://snapshot.morph.network/mainnet/snapshot-archive-20261102-1.tar.gz) | 26323195 | 26316305 | 29167181 |
-| [snapshot-20261102-1](https://snapshot.morph.network/mainnet/snapshot-20261102-1.tar.gz) | 26323195 | 26316305 | 29167181 |
-| [snapshot-archive-reth-20261102-1](https://snapshot.morph.network/mainnet/snapshot-archive-reth-20261102-1.tar.gz) | 26323195 | 26316305 | 29167181 |
-| [snapshot-archive-20261017-1](https://snapshot.morph.network/mainnet/snapshot-archive-20261017-1.tar.gz) | 26208397 | 26205946 | 28394410 |
-| [snapshot-20261017-1](https://snapshot.morph.network/mainnet/snapshot-20261017-1.tar.gz) | 26208397 | 26205946 | 28394410 |
-| [snapshot-archive-reth-20261017-1](https://snapshot.morph.network/mainnet/snapshot-archive-reth-20261017-1.tar.gz) | 26208397 | 26205946 | 28394410 |
-
-**For hoodi testnet**:
-
-| Snapshot Name                                                                       | Derivation Start Height | L1 Msg Start Height | L2 Base Height |
-|:------------------------------------------------------------------------------------|:------------------------|:--------------------|:---------------|
-| [snapshot-archive-20261115-1](https://snapshot.morph.network/hoodi/snapshot-archive-20261115-1.tar.gz) | 4017123 | 3931800 | 11729740 |
-| [snapshot-20261115-1](https://snapshot.morph.network/hoodi/snapshot-20261115-1.tar.gz) | 4017123 | 3931800 | 11729740 |
-| [snapshot-archive-reth-20261115-1](https://snapshot.morph.network/hoodi/snapshot-archive-reth-20261115-1.tar.gz) | 4017123 | 3931800 | 11729740 |
-| [snapshot-archive-20261101-1](https://snapshot.morph.network/hoodi/snapshot-archive-20261101-1.tar.gz) | 3926103 | 3890049 | 11088654 |
-| [snapshot-20261101-1](https://snapshot.morph.network/hoodi/snapshot-20261101-1.tar.gz) | 3926103 | 3890049 | 11088654 |
-| [snapshot-archive-reth-20261101-1](https://snapshot.morph.network/hoodi/snapshot-archive-reth-20261101-1.tar.gz) | 3926103 | 3890049 | 11088654 |
-| [snapshot-archive-20261015-1](https://snapshot.morph.network/hoodi/snapshot-archive-20261015-1.tar.gz) | 3817710 | 3815546 | 10322641 |
-| [snapshot-20261015-1](https://snapshot.morph.network/hoodi/snapshot-20261015-1.tar.gz) | 3817710 | 3815546 | 10322641 |
-| [snapshot-archive-reth-20261015-1](https://snapshot.morph.network/hoodi/snapshot-archive-reth-20261015-1.tar.gz) | 3817710 | 3815546 | 10322640 |
+> Because the two clients use different snapshots, the height variables are also split:
+> the geth path uses `DERIVATION_START_HEIGHT`/`L1_MSG_START_HEIGHT`/`L2_BASE_HEIGHT`, and
+> the reth path uses `RETH_DERIVATION_START_HEIGHT`/`RETH_L1_MSG_START_HEIGHT`/`RETH_L2_BASE_HEIGHT`.
+> Ensure each set matches the heights of its selected snapshot.
 
 ## Verifying Snapshot Integrity
 
