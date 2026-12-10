@@ -1,1 +1,4 @@
 .idea/
+morph-node/.geth.pid
+morph-node/.reth.pid
+morph-node/.node.pid

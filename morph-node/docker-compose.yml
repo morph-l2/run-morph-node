@@ -2,6 +2,10 @@ services:
   geth:
     container_name: morph-geth
     image: ghcr.io/morph-l2/go-ethereum:2.2.8
+    # Makefile passes MORPH_UID=$(id -u) MORPH_GID=$(id -g) so host bind mounts stay
+    # owned by the host user on Linux (avoiding root-owned files when cleaning or
+    # switching to binary mode / reth); direct `docker compose` falls back to 0:0.
+    user: "${MORPH_UID:-0}:${MORPH_GID:-0}"
     restart: unless-stopped
     # give the process time to shut down cleanly on docker stop before it is SIGKILLed (default 10s)
     stop_grace_period: 2m
@@ -13,8 +17,8 @@ services:
       - "30303"
     volumes:
       - "${MORPH_HOME}/geth-data:/db"
-      - "${JWT_SECRET_FILE}:/jwt-secret.txt"
-      - "${GETH_ENTRYPOINT_FILE}:/entrypoint.sh"
+      - "${JWT_SECRET_FILE}:/jwt-secret.txt:ro"
+      - "${GETH_ENTRYPOINT_FILE}:/entrypoint.sh:ro"
     environment:
       - MORPH_FLAG=${MORPH_FLAG}
     entrypoint:
@@ -34,6 +38,7 @@ services:
         condition: service_started
     # morph main build with single-sequencer + --derivation.verify-mode support.
     image: ghcr.io/morph-l2/node:0.6.5
+    user: "${MORPH_UID:-0}:${MORPH_GID:-0}"
     restart: unless-stopped
     # give the process time to shut down cleanly on docker stop before it is SIGKILLed (default 10s)
     stop_grace_period: 1m
@@ -63,8 +68,8 @@ services:
       - NODE_EXTRA_FLAGS=${NODE_EXTRA_FLAGS:-}
     volumes:
       - "${MORPH_HOME}/node-data:/db"
-      - "${JWT_SECRET_FILE}:/jwt-secret.txt"
-      - "./entrypoint-node.sh:/entrypoint-node.sh"
+      - "${JWT_SECRET_FILE}:/jwt-secret.txt:ro"
+      - "./entrypoint-node.sh:/entrypoint-node.sh:ro"
     entrypoint:
       - "/bin/sh"
       - "/entrypoint-node.sh"
