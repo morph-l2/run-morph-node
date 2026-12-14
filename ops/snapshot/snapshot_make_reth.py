@@ -216,9 +216,19 @@ def main() -> None:
         # The state file lives alongside the dbs under node_db_dir and MUST be
         # included — a validator restored without it can double-sign or refuse
         # to start (CometBFT refuses to overwrite a missing/blank state file).
-        node_dbs = ["blockstore.db", "cs.wal", "state.db", "tx_index.db",
+        node_dbs = ["blockstore.db", "state.db", "tx_index.db",
                     "evidence.db", "signatures.db"]
         node_members = node_dbs + ["priv_validator_state.json"]
+        # cs.wal only exists once the consensus module has written a WAL, so a node
+        # may not have it. Pack it when present, skip it otherwise. Every other member
+        # stays required: tar fails if one is missing, so an incomplete snapshot is
+        # never published.
+        optional_members = ["cs.wal"]
+        for name in optional_members:
+            if os.path.exists(os.path.join(node_db_dir, name)):
+                node_members.insert(1, name)
+            else:
+                print(f"  NOTE: {name} not found in {node_db_dir}, skipping it")
 
         reth_alt = "\\|".join(reth_members)
         node_alt = "\\|".join(node_members)
