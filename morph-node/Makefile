@@ -23,7 +23,7 @@ COMPOSE ?= $(shell docker compose version >/dev/null 2>&1 && echo "docker compos
 # morph-reth version to build/download/run. Keep this in sync with the image tag in
 # docker-compose.reth.yml (v$(RETH_VERSION)) and the morph-reth git submodule.
 # Override on the command line, e.g. `make build-reth RETH_VERSION=1.6.0`.
-RETH_VERSION ?= 1.5.0
+RETH_VERSION ?= 2.0.0
 # Cargo build profile for `make build-reth` (matches morph-reth Dockerfile & GitHub Releases).
 RETH_BUILD_PROFILE ?= profiling
 
@@ -158,7 +158,7 @@ submodule-init:
 	@echo "Submodules ready."
 
 # Update submodule versions, docker-compose image tags, Makefile RETH_VERSION, and README in one shot.
-# Usage: make set-versions GETH_VERSION=2.2.8 NODE_VERSION=0.6.5 RETH_VERSION=1.5.0
+# Usage: make set-versions GETH_VERSION=2.2.9 NODE_VERSION=0.6.7 RETH_VERSION=2.0.0
 set-versions:
 	@if [ -z "$(GETH_VERSION)" ] || [ -z "$(NODE_VERSION)" ] || [ -z "$(RETH_VERSION)" ] || [ "$(origin RETH_VERSION)" = "file" ]; then \
 		echo "Usage: make set-versions GETH_VERSION=<x.y.z> NODE_VERSION=<x.y.z> RETH_VERSION=<x.y.z>"; \

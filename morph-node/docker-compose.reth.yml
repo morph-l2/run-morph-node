@@ -1,7 +1,7 @@
 services:
   reth:
     container_name: ${RETH_CONTAINER_NAME:-morph-reth}
-    image: ghcr.io/morph-l2/morph-reth:v1.5.0
+    image: ghcr.io/morph-l2/morph-reth:v2.0.0
     # The published morph-reth image drops privileges to USER morph-reth (~UID 999),
     # which cannot write to host bind mounts owned by the host user or root on Linux.
     # Makefile passes RETH_UID=$(id -u) RETH_GID=$(id -g) so the container runs as the
@@ -62,7 +62,7 @@ services:
     depends_on:
       reth:
         condition: service_started
-    image: ghcr.io/morph-l2/node:0.6.5
+    image: ghcr.io/morph-l2/node:0.6.7
     # Run with the same host UID:GID as reth so node-data/ stays writable by the
     # host user on Linux (for `make clean-*`, snapshot updates, and binary mode).
     user: "${RETH_UID:-0}:${RETH_GID:-0}"

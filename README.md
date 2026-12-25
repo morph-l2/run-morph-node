@@ -168,10 +168,10 @@
   make quickstart-hoodi-reth-node-binary
   ```
 
-  `build-reth` initializes the `morph-reth` git submodule (`../morph-reth`) and builds the pinned tag `v$(RETH_VERSION)` (default `1.5.0`, kept in sync with the image in `docker-compose.reth.yml`) using the `profiling` Cargo profile (override with `RETH_BUILD_PROFILE=release`). Both `build-reth` and `download-reth-binary` verify the installed binary's `--version` against `RETH_VERSION` and automatically refresh it on version bumps (or when `FORCE_BUILD=1`). Bump all versions together with:
+  `build-reth` initializes the `morph-reth` git submodule (`../morph-reth`) and builds the pinned tag `v$(RETH_VERSION)` (default `2.0.0`, kept in sync with the image in `docker-compose.reth.yml`) using the `profiling` Cargo profile (override with `RETH_BUILD_PROFILE=release`). Both `build-reth` and `download-reth-binary` verify the installed binary's `--version` against `RETH_VERSION` and automatically refresh it on version bumps (or when `FORCE_BUILD=1`). Bump all versions together with:
 
   ```bash
-  make set-versions GETH_VERSION=2.2.8 NODE_VERSION=0.6.5 RETH_VERSION=1.5.0
+  make set-versions GETH_VERSION=2.2.9 NODE_VERSION=0.6.7 RETH_VERSION=2.0.0
   ```
 
 - **Launch command & customization**:

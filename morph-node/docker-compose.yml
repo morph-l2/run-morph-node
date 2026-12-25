@@ -1,7 +1,7 @@
 services:
   geth:
     container_name: morph-geth
-    image: ghcr.io/morph-l2/go-ethereum:2.2.8
+    image: ghcr.io/morph-l2/go-ethereum:2.2.9
     # Makefile passes MORPH_UID=$(id -u) MORPH_GID=$(id -g) so host bind mounts stay
     # owned by the host user on Linux (avoiding root-owned files when cleaning or
     # switching to binary mode / reth); direct `docker compose` falls back to 0:0.
@@ -37,7 +37,7 @@ services:
       geth:
         condition: service_started
     # morph main build with single-sequencer + --derivation.verify-mode support.
-    image: ghcr.io/morph-l2/node:0.6.5
+    image: ghcr.io/morph-l2/node:0.6.7
     user: "${MORPH_UID:-0}:${MORPH_GID:-0}"
     restart: unless-stopped
     # give the process time to shut down cleanly on docker stop before it is SIGKILLed (default 10s)
